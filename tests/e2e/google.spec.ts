@@ -58,7 +58,9 @@ async function mockGoogle(page: Page, opts: { mode?: Mode; pulledAt?: string } =
   await page.route(/^https:\/\/(accounts\.google\.com|www\.googleapis\.com)\//, (r) => r.abort());
   await page.route("https://accounts.google.com/gsi/client", (r) => r.fulfill({ contentType: "text/javascript", body: GIS_STUB }));
   await page.route("https://www.googleapis.com/**", async (r) => {
-    const url = decodeURIComponent(r.request().url());
+    const parsed = new URL(r.request().url());
+    // Parsed with URLSearchParams so + and %20 both read as spaces.
+    const url = `${parsed.pathname}?${[...parsed.searchParams].map(([k, v]) => `${k}=${v}`).join("&")}`;
     log.push(url);
     if (state.mode === "401") return r.fulfill({ status: 401, json: { error: { code: 401 } } });
     if (url.includes("alt=media")) {

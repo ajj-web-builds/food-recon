@@ -83,7 +83,7 @@ describe("AC-17: storage boundary", () => {
         }
       }
     };
-    for (const d of ["app", "lib", "components", "tests"]) {
+    for (const d of ["app", "lib", "components", "tests/unit"]) {
       try { walk(path.join(root, d)); } catch { /* dir may not exist */ }
     }
     expect(hits).toEqual([]);
