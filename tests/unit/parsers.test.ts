@@ -134,3 +134,26 @@ describe("AC-3: content detection", () => {
     expect((await parseFile(new Uint8Array([0x50, 0x4b, 1, 2, 3, 4]))).kind).toBe("error");
   });
 });
+
+describe("D7: invoice PDF amounts on the line below the label", () => {
+  const header = ["INVOICE", "Invoice No: MN0000101", "Invoice Date: 1/6/2026", "Domino's Store 1001", "Food SUBTOTAL: $100.00"];
+
+  it("reads TOTAL AMOUNT DUE, TOTAL TAXES and Non-Food SUBTOTAL from the following line", async () => {
+    const { parseInvoiceText } = await import("@/lib/parse/invoice-pdf");
+    const r = parseInvoiceText([...header, "Non-Food SUBTOTAL:", "$5.00", "TOTAL TAXES:", "$1.25", "TOTAL AMOUNT DUE:", "Page 1   $106.25"]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data).toMatchObject({ foodSubtotal: 100, nonFoodSubtotal: 5, totalTaxes: 1.25, totalDue: 106.25 });
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("does not take another total's amount, and only warns when an amount is missing", async () => {
+    const { parseInvoiceText } = await import("@/lib/parse/invoice-pdf");
+    const r = parseInvoiceText([...header, "TOTAL TAXES:", "TOTAL AMOUNT DUE: $105.00"]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.totalTaxes).toBeNull();
+    expect(r.data.totalDue).toBe(105);
+    expect(r.warnings).toContain("TOTAL TAXES not found");
+  });
+});

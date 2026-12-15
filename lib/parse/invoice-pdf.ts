@@ -76,9 +76,11 @@ export function parseInvoiceText(lines: string[]): ParseResult<InvoicePdf> {
     new RegExp(`(?<!Non-)\\bFood\\s*${amt}\\s*SUBTOTAL`, "i").exec(text)?.[1];
   if (!food) return fail("NO_FOOD_SUBTOTAL", "Could not find “Food SUBTOTAL” in this PDF.");
   // "Non-Food" may sit on the line above the amount and "SUBTOTAL:" on the line below it.
-  const nonFood = new RegExp(`Non-?\\s*Food\\s*(?:SUBTOTAL:?\\s*)?${amt}`, "i").exec(text)?.[1];
-  const taxes = new RegExp(`TOTAL TAXES:?\\s*${amt}`, "i").exec(text)?.[1];
-  const due = new RegExp(`TOTAL AMOUNT DUE:?\\s*${amt}`, "i").exec(text)?.[1];
+  // Real invoices can put the amount on its own text line just below the label, so fall back to the lines after it.
+  const nonFood =
+    new RegExp(`Non-?\\s*Food\\s*(?:SUBTOTAL:?\\s*)?${amt}`, "i").exec(text)?.[1] ?? amountBelowLabel(lines, /Non-?\s*Food\s*SUBTOTAL:?/i);
+  const taxes = new RegExp(`TOTAL TAXES:?\\s*${amt}`, "i").exec(text)?.[1] ?? amountBelowLabel(lines, /TOTAL TAXES:?/i);
+  const due = new RegExp(`TOTAL AMOUNT DUE:?\\s*${amt}`, "i").exec(text)?.[1] ?? amountBelowLabel(lines, /TOTAL AMOUNT DUE:?/i);
 
   return {
     ok: true,
@@ -94,6 +96,26 @@ export function parseInvoiceText(lines: string[]): ParseResult<InvoicePdf> {
     warnings: [
       ...(storeRaw ? [] : ["Store not found on invoice"]),
       ...(nonFood ? [] : ["Non-Food SUBTOTAL not found"]),
+      ...(taxes ? [] : ["TOTAL TAXES not found"]),
+      ...(due ? [] : ["TOTAL AMOUNT DUE not found"]),
     ],
   };
+}
+
+const MONEY = /\$?\s*(-?[\d,]+\.\d{2})/;
+
+/** The first money value after a label: on the label's line, else on one of the next two lines (skipping other totals). */
+export function amountBelowLabel(lines: string[], label: RegExp): string | undefined {
+  for (let i = 0; i < lines.length; i++) {
+    const m = label.exec(lines[i]);
+    if (!m) continue;
+    const same = MONEY.exec(lines[i].slice(m.index + m[0].length));
+    if (same) return same[1];
+    for (let j = i + 1; j <= i + 2 && j < lines.length; j++) {
+      if (/TOTAL/i.test(lines[j])) break;
+      const next = MONEY.exec(lines[j]);
+      if (next) return next[1];
+    }
+  }
+  return undefined;
 }
