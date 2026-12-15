@@ -17,10 +17,13 @@ import {
   type ReviewPatch,
 } from "@/lib/review";
 import { ManualUploadSourceProvider } from "@/lib/sources/manual";
-import { createSourceProvider } from "@/lib/sources/config";
+import { createDriveProvider, createSourceProvider, defaultFolderId, driveConfigured } from "@/lib/sources/config";
+import { DriveError } from "@/lib/sources/drive";
+import { sessionDataFromBundle } from "@/lib/scc/to-session";
 import { deleteAllLocalData, deleteSession, listSessions, loadSession, saveSession, type SessionSummary } from "@/lib/storage";
 import { SESSION_VERSION, type ReviewProgress, type Session } from "@/lib/types";
 import { Dashboard, SummaryStrip } from "./Dashboard";
+import { DrivePanel, type SccSource } from "./DrivePanel";
 import { PrintView } from "./PrintView";
 import { SessionsPanel } from "./SessionsPanel";
 import { StoreDetail } from "./StoreDetail";
@@ -66,7 +69,59 @@ export function ReconApp() {
 
   const [links, setLinks] = useState<Record<string, string>>({});
 
-  const data = useMemo(() => dataFromEntries(entries), [entries]);
+  // Google Drive SCC source (null when this site has no client ID: nothing Google loads).
+  const [drive] = useState(() => createDriveProvider());
+  const [source, setSource] = useState<SccSource>("manual");
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveError, setDriveError] = useState("");
+  const [rev, setRev] = useState(0); // bumps when the provider's token or bundle changes
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => (drive ? drive.onChange(() => setRev((n) => n + 1)) : undefined), [drive]);
+  const bundle = drive?.bundle ?? null;
+  const signedIn = drive?.isSignedIn() ?? false;
+  void rev;
+  void now;
+
+  const manualData = useMemo(() => dataFromEntries(entries), [entries]);
+  const driveActive = source === "drive" && bundle !== null;
+  // One source at a time: worksheets are always manual; SCC data is either the Drive bundle or the manual files.
+  const data = useMemo(
+    () => (driveActive && bundle ? sessionDataFromBundle(bundle, manualData.worksheets) : manualData),
+    [driveActive, bundle, manualData],
+  );
+  const hasManualScc = useMemo(() => entries.some((e) => e.origin !== "worksheets" && e.parsed.kind !== "worksheet"), [entries]);
+
+  const driveLoad = async (signIn: boolean) => {
+    if (!drive) return;
+    setDriveBusy(true);
+    setDriveError("");
+    try {
+      if (signIn || !drive.isSignedIn()) await drive.signIn();
+      await drive.refresh();
+      setSource("drive");
+    } catch (e) {
+      setDriveError(e instanceof DriveError || (e instanceof Error && e.message) ? (e as Error).message : "Google Drive could not be reached. Try again.");
+    } finally {
+      setDriveBusy(false);
+      setRev((n) => n + 1);
+    }
+  };
+  const driveSignOut = async () => {
+    if (!drive) return;
+    setDriveBusy(true);
+    try {
+      await drive.signOut();
+    } catch {
+      // The token and bundle are cleared even when revoking fails.
+    }
+    setDriveError("");
+    setSource("manual");
+    setDriveBusy(false);
+  };
   // Credit items files in the same order as data.creditItems, so a file's index lines up with creditLinks.
   const creditFiles = useMemo(() => entries.filter((e) => e.parsed.kind === "credit-items"), [entries]);
   // Manual links are stored by credit items file key (its credit invoice numbers), so they survive reload and import.
@@ -212,6 +267,10 @@ export function ReconApp() {
 
   const onSccFiles = async (files: File[]) => {
     if (!files.length) return;
+    if (source === "drive") {
+      setSource("manual");
+      setNotice("Switched to your manual SCC files. The Drive bundle is not used while they are active.");
+    }
     setPending((n) => n + 1);
     const tooBig = files.filter((f) => f.size > MAX_FILE_BYTES);
     const added: FileEntry[] = tooBig.map((f, i) => ({
@@ -323,7 +382,7 @@ export function ReconApp() {
         <header className="border-b-4 border-black bg-black text-white">
           <div className="mx-auto max-w-6xl px-4 py-4">
             <h1 className="text-2xl font-extrabold md:text-3xl">Food reconciliation</h1>
-            <p className="text-base">Check store worksheets against SCC data. Everything stays in this browser.</p>
+            <p className="text-base">Check store worksheets against SCC data. Worksheets never leave this browser. SCC data comes from your own Drive folder (read-only) or from files you upload.</p>
           </div>
         </header>
         <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 text-black">
@@ -352,6 +411,21 @@ export function ReconApp() {
             />
           ) : (
             <>
+              <DrivePanel
+                configured={driveConfigured()}
+                signedIn={signedIn}
+                busy={driveBusy}
+                bundle={bundle}
+                error={driveError}
+                active={source}
+                hasManualScc={hasManualScc}
+                now={now}
+                hasDefaultFolder={defaultFolderId() !== null}
+                onSignIn={() => void driveLoad(true)}
+                onSignOut={() => void driveSignOut()}
+                onRefresh={() => void driveLoad(false)}
+                onSource={setSource}
+              />
               <UploadPanels entries={entries} busy={busy} onWorksheetFiles={onWorksheetFiles} onSccFiles={onSccFiles} onRemove={onRemove} credit={creditProps} />
               <SummaryStrip o={totals} />
               <Dashboard groups={groups} progress={progress} onOpen={setSelected} />
