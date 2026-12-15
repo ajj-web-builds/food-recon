@@ -2,7 +2,7 @@
 import type { CheckResult, CheckStatus, CheckType } from "./checks";
 import type { CreditItemRow, ParsedFile, ReviewProgress, SessionData, Worksheet } from "./types";
 
-export const CHECK_TYPES: CheckType[] = ["Food invoices", "Credits", "Transfers", "Beverage", "Cash"];
+export const CHECK_TYPES: CheckType[] = ["Food invoices", "Credits", "Transfers", "Beverage", "Cash", "Worksheet lines"];
 export const NOTE_MAX = 2000;
 
 export type FileOrigin = "worksheets" | "scc" | "restored";

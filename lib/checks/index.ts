@@ -5,6 +5,7 @@ import { checkCash } from "./cash";
 import { checkCredits } from "./credit";
 import { checkFood } from "./food";
 import { checkTransfers } from "./transfers";
+import { checkUnknown } from "./unknown";
 import type { CheckOptions, CheckResult } from "./types";
 import { assignKeys } from "./util";
 
@@ -23,6 +24,7 @@ export function runChecks(data: SessionData, opts: CheckOptions = {}): CheckResu
       ...checkCredits(ws, data, opts),
       ...checkBeverage(ws),
       ...checkCash(ws),
+      ...checkUnknown(ws),
     ]),
     ...checkTransfers(data.worksheets),
   ];

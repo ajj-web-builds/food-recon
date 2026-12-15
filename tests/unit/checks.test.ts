@@ -407,6 +407,18 @@ describe("AC-11: Food Bought (Cash)", () => {
   });
 });
 
+describe("AC-4/AC-12: unknown worksheet lines", () => {
+  it("AC-12: every unknown line becomes a Needs review result", () => {
+    const rs = runChecks(data({
+      worksheets: [ws("1001", [line("unknown", "2026-01-12", 7, 25), line("unknown", "2026-01-13", 8, 10.5)])],
+    })).filter((r) => r.checkType === "Worksheet lines");
+    expect(rs).toHaveLength(2);
+    for (const r of rs) {
+      expect(r).toMatchObject({ code: "UNKNOWN_LINE_TYPE", status: "Needs review", reason: "Needs review: unknown line type" });
+    }
+  });
+});
+
 describe("AC-23: reference scenario from the synthetic fixtures (stores 1001 and 1002)", () => {
   const dir = path.resolve(__dirname, "../fixtures/generated");
   async function load(): Promise<SessionData> {
