@@ -229,6 +229,58 @@ describe("I7-AC-2/4/5: transfers appear on both stores", () => {
   });
 });
 
+describe("I7 Codex round: transfer pairing fixes", () => {
+  const later = (store: string, lines: WorksheetLine[]): Worksheet => ({
+    ...ws(store, lines), beginDate: "2026-01-19", endDate: "2026-02-01",
+  });
+
+  it("an other-store transfer from another loaded period is not shown as not-on-worksheet", () => {
+    const d = data({
+      worksheets: [
+        ws("1001", []),
+        later("1001", [SELL("2026-01-20", "1002", -100)]),
+        ws("1002", []),
+        later("1002", [BUY("2026-01-20", "1001", 100)]),
+      ],
+    });
+    const results = runChecks(d);
+    const first = buildPairing(d, results, "1001", "2026-01-05");
+    expect(first.right.filter((i) => i.kind === "other-store-line")).toEqual([]);
+    expect(first.summary.notOnWorksheet).toBe(0);
+    const second = buildPairing(d, results, "1001", "2026-01-19");
+    const other = second.right.filter((i) => i.kind === "other-store-line");
+    expect(other).toHaveLength(1);
+    expect(other[0].status).toBe("matched");
+  });
+
+  it("a mismatched transfer's result key is in the full results but not in the higher store's own results", () => {
+    const d = data({
+      worksheets: [ws("1001", [SELL("2026-01-08", "1002", 100)]), ws("1002", [BUY("2026-01-08", "1001", 100)])],
+    });
+    const results = runChecks(d);
+    const l = buildPairing(d, results, "1002").left.find((i) => i.kind === "transfer") as PairItem;
+    expect(l.status).toBe("mismatch");
+    const key = l.resultKeys[0];
+    expect(results.some((r) => r.key === key)).toBe(true);
+    // StoreDetail must therefore hand the review lookup every result, not just the store's own.
+    expect(results.filter((r) => r.store === "1002").some((r) => r.key === key)).toBe(false);
+  });
+
+  it("a paired transfer links both ways (partnerId on the left and right item)", () => {
+    const d = data({
+      worksheets: [ws("1001", [SELL("2026-01-08", "1002", -100)]), ws("1002", [BUY("2026-01-08", "1001", 100)])],
+    });
+    const results = runChecks(d);
+    for (const s of ["1001", "1002"]) {
+      const p = buildPairing(d, results, s);
+      const l = p.left.find((i) => i.kind === "transfer") as PairItem;
+      const r = p.right.find((i) => i.kind === "other-store-line") as PairItem;
+      expect(r.partnerId).toBe(l.id);
+      expect(l.partnerId).toBe(r.id);
+    }
+  });
+});
+
 describe("I7-AC-4: checked inside the worksheet", () => {
   it("beverage and cash lines are not counted as unmatched", () => {
     const d = data({

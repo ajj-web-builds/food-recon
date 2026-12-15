@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+- Two-pane view, Codex round (issue #7): other-store transfer lines are limited to the selected worksheet period; a paired transfer now links both ways (left `partnerId` set), so highlight works from the left pane; `StoreDetail` passes all engine results to the review lookup so a transfer reported under the lower store keeps its Reviewed/Resolved controls and note on the higher store. Unit tests in `tests/unit/pairing.test.ts`.
+
 ### Added
 - Two-pane store view, phase 3 of 3 (issue #7): e2e tests `I7-AC-1, 3, 5, 7 to 11` (highlight, not-found tags, mismatch amounts, filter and counts, stacked and two-column layouts, axe), ACCEPTANCE rows for I7-AC-1 to 13, SPEC P-3 and ADR-0007 notes. QA fixes: the tab state moved from module state into `ReconApp` (lint), a "Needs review" count in the summary bar, the "Not on this store's worksheet" text shows once, beverage lines show the week range and no "no invoice / n/a".
 - Two-pane store view, phase 2 of 3 (issue #7, UI): the store detail has two tabs, "Side by side" (default, `components/TwoPane.tsx`: worksheet pane and "Everything else for this store" pane, status chips with icon and text, counterpart and signed difference, partner highlight on hover/focus/select, Issues only filter, summary counts, review controls on left lines) and "By check" (the existing list, unchanged). The e2e specs open the "By check" tab for now.

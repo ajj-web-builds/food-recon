@@ -4,7 +4,7 @@
 // counterpart (what the line was compared with) and a plain-English "missing from" label.
 import type { CheckResult, CheckStatus } from "./checks";
 import { sccInvoices } from "./checks/food";
-import { money } from "./checks/util";
+import { inPeriod, money } from "./checks/util";
 import type { SessionData, Worksheet, WorksheetLine } from "./types";
 import { normalizeStore } from "./util";
 
@@ -405,6 +405,8 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
   if (sheets.length > 0) {
     for (const t of tlines) {
       if (t.ws.store === store || t.counter !== store) continue;
+      // Only lines inside the selected worksheet's period, the same date test the engine uses for transfers.
+      if (!sheets.some((w) => inPeriod(w, t.line.date))) continue;
       const partner = t.main ? leftByMain.get(t.main.key) : undefined;
       const base = {
         id: `R|${t.id}`, side: "right" as const, kind: "other-store-line" as const, group: "Other stores' worksheets" as const,
@@ -421,6 +423,7 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
           [],
         );
         r.engineStatus = partner.engineStatus;
+        partner.partnerId = r.id; // reverse link, as the food and credit mirror helper does
         right.push(r);
         continue;
       }

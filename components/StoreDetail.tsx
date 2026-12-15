@@ -300,7 +300,7 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
 
       {tab === "side" && (
         <div role="tabpanel" id="tabpanel-side" aria-labelledby="tab-side" className="mt-3">
-          <TwoPane pairing={pairing} results={group.results} progress={progress} onReview={onReview} />
+          <TwoPane pairing={pairing} results={allResults} progress={progress} onReview={onReview} />
         </div>
       )}
 
