@@ -58,15 +58,23 @@ Test names use the `I6-AC-n` prefix to stay apart from issue #4's numbering.
 | I6-AC-24 to 26 | No regressions, docs, `.env.example` | CI, docs/, CHANGELOG.md |
 
 ## Phase 3: Two-pane store view (issue #7)
-Phase 1 (data side) is done; UI rows are filled in by phases 2 and 3. Tests use the `I7-AC-n` prefix.
+Tests use the `I7-AC-n` prefix.
 
 | ID | Behavior | Verified by |
 |----|----------|-------------|
 | I7-AC-2, 4, 5, 6 (data) | Pairing model: counterpart, statuses, "missing from" label, signed difference, no false not-found | tests/unit/pairing.test.ts |
 | I7-AC-2 (transfers) | A transfer pair appears on both stores' views with the same result key | tests/unit/pairing.test.ts |
 | I7-AC-7 (counts) | Summary flags equal the engine's flag count for the store | tests/unit/pairing.test.ts |
-| I7-AC-1, 3, 7 (UI), 8, 9, 10 | Two panes, linking, summary bar, responsive, accessible status, nothing lost | Phase 2 (UI), phase 3 (e2e): pending |
-| I7-AC-11 to 13 | e2e, docs (ADR-0007), privacy and CI | Phase 3: pending |
+| I7-AC-1 | "Side by side" is the default tab, "By check" still works, tabs use tablist/tab/tabpanel with arrow keys, the tab survives Prev/Next | e2e "I7-AC-1: Side by side is the default tab and By check still works" |
+| I7-AC-3 | Hover, focus or select highlights the partner; Enter selects, Esc clears | e2e "I7-AC-3: a matched pair highlights its partner..." |
+| I7-AC-5 | Summary bar counts (Matched, Amount differs, Not found, Not on worksheet, Needs review) and All / Issues only | e2e "I7-AC-5: the summary bar has counts..." |
+| I7-AC-7 (UI) | Reviewed/Resolved/note on left lines only, same state as By check | e2e "I7-AC-7: review controls sit on left lines only..." |
+| I7-AC-8 | "Not found in ..." tags, "Not on this store's worksheet" tag, other stores' transfer lines on the right, transfers on both stores | e2e "I7-AC-8: not-found tags..." (credit-request not-found is covered by tests/unit/pairing.test.ts; the fixtures have no such case) |
+| I7-AC-9 | Amount mismatch shows both amounts and the signed difference | e2e "I7-AC-9: an amount mismatch shows both amounts..." |
+| I7-AC-10 | 390px stacked with the counterpart inline and no horizontal scroll; 1280px two columns, each pane scrolls on its own | e2e "I7-AC-10: layout fits the width..." |
+| I7-AC-11 | No axe violations on the Side by side tab at both sizes | e2e "I7-AC-11: no axe violations on the Side by side tab" |
+| I7-AC-12 | Docs: SPEC P-3, this table, ADR-0007, CHANGELOG | docs/, CHANGELOG.md |
+| I7-AC-13 | Lint, types, unit tests, build and e2e pass | CI |
 
 Template smoke tests (health endpoint and home page) are named SMOKE-1 to SMOKE-3 in tests/e2e/smoke.spec.ts and tests/unit/health.test.ts.
 
