@@ -5,7 +5,9 @@ import { linkCreditItems, runChecks } from "@/lib/checks";
 import { MAX_IMPORT_BYTES, flagsToCsv, parseSessionJson, sessionToJson } from "@/lib/export";
 import {
   buildGroups,
+  creditFileKey,
   dataFromEntries,
+  indexCreditLinks,
   emptyProgress,
   entriesFromData,
   overall,
@@ -68,21 +70,25 @@ export function ReconApp() {
   const data = useMemo(() => dataFromEntries(entries), [entries]);
   // Credit items files in the same order as data.creditItems, so a file's index lines up with creditLinks.
   const creditFiles = useMemo(() => entries.filter((e) => e.parsed.kind === "credit-items"), [entries]);
-  const creditLinks = useMemo(() => {
-    const out: Record<number, string> = {};
-    creditFiles.forEach((e, i) => {
-      if (links[e.id]) out[i] = links[e.id];
-    });
-    return out;
-  }, [creditFiles, links]);
+  // Manual links are stored by credit items file key (its credit invoice numbers), so they survive reload and import.
+  const creditLinks = useMemo(() => indexCreditLinks(data.creditItems, links), [data.creditItems, links]);
+  const activeLinks = useMemo(() => {
+    const keys = new Set(data.creditItems.map(creditFileKey));
+    return Object.fromEntries(Object.entries(links).filter(([k]) => keys.has(k)));
+  }, [data.creditItems, links]);
   const creditProps: CreditLinkProps = useMemo(() => {
     const auto = linkCreditItems(data.creditList, data.creditItems);
+    const keyOf = (e: FileEntry) => (e.parsed.kind === "credit-items" ? creditFileKey(e.parsed.data) : "");
     return {
       creditList: data.creditList,
       autoLinked: new Set(creditFiles.filter((_, i) => auto[i] !== null).map((e) => e.id)),
-      links,
-      onLink: (id, crNo) =>
-        setLinks((cur) => (crNo ? { ...cur, [id]: crNo } : Object.fromEntries(Object.entries(cur).filter(([k]) => k !== id)))),
+      links: Object.fromEntries(creditFiles.filter((e) => links[keyOf(e)]).map((e) => [e.id, links[keyOf(e)]])),
+      onLink: (id, crNo) => {
+        const entry = creditFiles.find((e) => e.id === id);
+        if (!entry) return;
+        const key = keyOf(entry);
+        setLinks((cur) => (crNo ? { ...cur, [key]: crNo } : Object.fromEntries(Object.entries(cur).filter(([k]) => k !== key))));
+      },
     };
   }, [data, creditFiles, links]);
   const checked = useMemo(() => {
@@ -113,6 +119,7 @@ export function ReconApp() {
       await clearProvider();
       setEntries(entriesFromData(s.data));
       setProgress(s.progress);
+      setLinks(s.creditLinks ?? {});
       setSelected(null);
     },
     [clearProvider],
@@ -127,6 +134,7 @@ export function ReconApp() {
         if (s && live) {
           setEntries(entriesFromData(s.data));
           setProgress(s.progress);
+          setLinks(s.creditLinks ?? {});
         }
       } catch {
         if (live) setNotice("Earlier work could not be restored from this browser.");
@@ -145,9 +153,9 @@ export function ReconApp() {
     const empty = data.worksheets.length === 0 && entries.length === 0 && Object.keys(progress.reviews).length === 0;
     const job = empty
       ? deleteSession(AUTOSAVE_ID)
-      : saveSession({ version: SESSION_VERSION, id: AUTOSAVE_ID, name: "Autosave", savedAt: new Date().toISOString(), data, progress });
+      : saveSession({ version: SESSION_VERSION, id: AUTOSAVE_ID, name: "Autosave", savedAt: new Date().toISOString(), data, progress, creditLinks: activeLinks });
     job.catch(() => setNotice("Autosave failed. Export the session as JSON to keep your work."));
-  }, [hydrated, data, entries.length, progress]);
+  }, [hydrated, data, entries.length, progress, activeLinks]);
 
   // [ and ] move between stores while a store is open.
   useEffect(() => {
@@ -250,6 +258,7 @@ export function ReconApp() {
     savedAt: new Date().toISOString(),
     data,
     progress,
+    creditLinks: activeLinks,
   });
 
   const onSave = async (name: string) => {
@@ -294,6 +303,7 @@ export function ReconApp() {
       await clearProvider();
       setEntries([]);
       setProgress(emptyProgress());
+      setLinks({});
       setSelected(null);
       setSessions([]);
       setNotice("All local data was deleted.");

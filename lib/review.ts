@@ -1,6 +1,6 @@
 // Pure view-model helpers for the UI: files -> session data, store groups, progress, filters.
 import type { CheckResult, CheckStatus, CheckType } from "./checks";
-import type { ParsedFile, ReviewProgress, SessionData, Worksheet } from "./types";
+import type { CreditItemRow, ParsedFile, ReviewProgress, SessionData, Worksheet } from "./types";
 
 export const CHECK_TYPES: CheckType[] = ["Food invoices", "Credits", "Transfers", "Beverage", "Cash"];
 export const NOTE_MAX = 2000;
@@ -37,7 +37,23 @@ export function kindLabel(k: ParsedFile["kind"]): string {
   }
 }
 
-export const groupId = (store: string, periodStart: string) => `${store}|${periodStart}`;
+/** Stable identifier for a credit items file: its credit invoice numbers (survives reload and re-import). */
+export function creditFileKey(rows: CreditItemRow[]): string {
+  const inv = [...new Set(rows.map((r) => r.creditInvoiceNo).filter(Boolean))].sort();
+  return inv.length ? inv.join(",") : `rows:${rows.length}`;
+}
+
+/** Turn stored links (file key -> CR No) into the index-based map runChecks expects. */
+export function indexCreditLinks(files: CreditItemRow[][], links: Record<string, string>): Record<number, string> {
+  const out: Record<number, string> = {};
+  files.forEach((rows, i) => {
+    const cr = links[creditFileKey(rows)];
+    if (cr) out[i] = cr;
+  });
+  return out;
+}
+
+export const groupId =(store: string, periodStart: string) => `${store}|${periodStart}`;
 
 /** Build session data from parsed files. A second worksheet for the same store and period replaces the first. */
 export function dataFromEntries(entries: FileEntry[]): SessionData {

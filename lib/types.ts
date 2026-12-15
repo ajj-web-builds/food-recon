@@ -136,4 +136,6 @@ export interface Session {
   savedAt: string;
   data: SessionData;
   progress: ReviewProgress;
+  /** Manual credit links: credit items file key (its credit invoice numbers) -> CR No. */
+  creditLinks?: Record<string, string>;
 }
