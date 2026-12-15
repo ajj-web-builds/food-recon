@@ -6,7 +6,10 @@ export type { SessionStorage, SessionSummary } from "./types";
 
 const DB_NAME = "food-recon";
 const STORE = "sessions";
+const SETTINGS = "settings";
+const FOLDER_KEY = "sccFolderOverride";
 const LS_PREFIX = "food-recon:session:";
+const LS_FOLDER = "food-recon:setting:sccFolderOverride";
 
 function summary(s: Session): SessionSummary {
   return { id: s.id, name: s.name, savedAt: s.savedAt };
@@ -31,8 +34,12 @@ export function createIndexedDbStorage(): SessionStorage {
   let dbPromise: Promise<IDBDatabase> | null = null;
   const db = () =>
     (dbPromise ??= new Promise((resolve, reject) => {
-      const open = indexedDB.open(DB_NAME, 1);
-      open.onupgradeneeded = () => open.result.createObjectStore(STORE, { keyPath: "id" });
+      const open = indexedDB.open(DB_NAME, 2);
+      open.onupgradeneeded = () => {
+        const names = open.result.objectStoreNames;
+        if (!names.contains(STORE)) open.result.createObjectStore(STORE, { keyPath: "id" });
+        if (!names.contains(SETTINGS)) open.result.createObjectStore(SETTINGS, { keyPath: "key" });
+      };
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
     }));
@@ -58,8 +65,20 @@ export function createIndexedDbStorage(): SessionStorage {
       await done(t);
     },
     async deleteAll() {
-      const t = await tx("readwrite");
+      const t = (await db()).transaction([STORE, SETTINGS], "readwrite");
       t.objectStore(STORE).clear();
+      t.objectStore(SETTINGS).clear();
+      await done(t);
+    },
+    async loadFolderOverride() {
+      const t = (await db()).transaction(SETTINGS, "readonly");
+      const row = (await req(t.objectStore(SETTINGS).get(FOLDER_KEY))) as { key: string; value: string } | undefined;
+      return typeof row?.value === "string" && row.value ? row.value : null;
+    },
+    async saveFolderOverride(folderId) {
+      const t = (await db()).transaction(SETTINGS, "readwrite");
+      if (folderId) t.objectStore(SETTINGS).put({ key: FOLDER_KEY, value: folderId });
+      else t.objectStore(SETTINGS).delete(FOLDER_KEY);
       await done(t);
     },
   };
@@ -86,6 +105,14 @@ export function createLocalStorageStorage(): SessionStorage {
     },
     async deleteAll() {
       for (const k of keys()) localStorage.removeItem(k);
+      localStorage.removeItem(LS_FOLDER);
+    },
+    async loadFolderOverride() {
+      return localStorage.getItem(LS_FOLDER) || null;
+    },
+    async saveFolderOverride(folderId) {
+      if (folderId) localStorage.setItem(LS_FOLDER, folderId);
+      else localStorage.removeItem(LS_FOLDER);
     },
   };
 }
@@ -109,3 +136,5 @@ export const loadSession = (id: string) => current().loadSession(id);
 export const listSessions = () => current().listSessions();
 export const deleteSession = (id: string) => current().deleteSession(id);
 export const deleteAllLocalData = () => current().deleteAll();
+export const loadFolderOverride = () => current().loadFolderOverride();
+export const saveFolderOverride = (folderId: string | null) => current().saveFolderOverride(folderId);

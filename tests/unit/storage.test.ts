@@ -51,6 +51,17 @@ describe.each([
     expect((await s.listSessions()).map((x) => x.id)).toEqual(["bb"]);
   });
 
+  it("I6-AC-9: folder override saves, loads, resets and is cleared by delete-all", async () => {
+    expect(await s.loadFolderOverride()).toBeNull();
+    await s.saveFolderOverride("1AbC_dEf-123");
+    expect(await s.loadFolderOverride()).toBe("1AbC_dEf-123");
+    await s.saveFolderOverride(null);
+    expect(await s.loadFolderOverride()).toBeNull();
+    await s.saveFolderOverride("folderTwo");
+    await s.deleteAll();
+    expect(await s.loadFolderOverride()).toBeNull();
+  });
+
   it("deletes all local data", async () => {
     await s.saveSession(session("a"));
     await s.deleteAll();

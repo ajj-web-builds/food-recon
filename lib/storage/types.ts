@@ -13,4 +13,8 @@ export interface SessionStorage {
   listSessions(): Promise<SessionSummary[]>;
   deleteSession(id: string): Promise<void>;
   deleteAll(): Promise<void>;
+  /** User override of the Drive folder ID (a plain Drive ID), or null to use the default. */
+  loadFolderOverride(): Promise<string | null>;
+  /** Save the override; null resets to the default. */
+  saveFolderOverride(folderId: string | null): Promise<void>;
 }
