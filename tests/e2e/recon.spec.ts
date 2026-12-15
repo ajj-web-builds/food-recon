@@ -139,11 +139,18 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: /All stores/ }).click();
       await page.getByLabel("Session name").fill("Second");
       await page.getByRole("button", { name: "Save session" }).click();
+      await expect(page.getByRole("button", { name: "Delete session Second" })).toBeVisible();
       await page.getByRole("button", { name: "Delete session Second" }).click();
       await expect(page.getByRole("button", { name: "Load session Second" })).toHaveCount(0);
       await page.getByRole("button", { name: "Delete all local data" }).click();
+      // Delete is async; importing before the empty state shows lets the late clear wipe the import.
+      await expect(page.getByText("No stores yet")).toBeVisible();
+      await expect(page.getByRole("button", { name: /Store 1001/ })).toHaveCount(0);
       await page.getByLabel("Import session (JSON)").setInputFiles(jsonPath);
+      await expect(page.getByRole("button", { name: /Store 1001/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Save session" })).toBeEnabled();
       await page.getByRole("button", { name: "Save session" }).click();
+      await expect(page.getByRole("button", { name: "Load session Saved session" })).toBeVisible();
       await page.getByRole("button", { name: "Load session Saved session" }).click();
       await expect(page.getByRole("button", { name: /Store 1001/ })).toBeVisible();
     });
