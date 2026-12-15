@@ -181,9 +181,12 @@ export function ReconApp() {
       setProgress(s.progress);
       setLinks(s.creditLinks ?? {});
       setSelected(null);
+      // The session carries its own SCC data, so it must not be checked against a loaded Drive bundle.
+      setSource("manual");
     },
     [clearProvider],
   );
+  const SOURCE_NOTE = " Switched to manual files: the session's own SCC data is used, not the Drive bundle.";
 
   // Restore the autosaved work on load (covers reload and reopening the browser).
   useEffect(() => {
@@ -339,7 +342,7 @@ export function ReconApp() {
       const s = sanitize(await loadSession(id));
       if (!s) return setNotice("That session could not be opened.");
       await apply(s);
-      setNotice(`Loaded session "${s.name}".`);
+      setNotice(`Loaded session "${s.name}".${driveActive ? SOURCE_NOTE : ""}`);
     } catch {
       setNotice("That session could not be opened.");
     }
@@ -358,7 +361,7 @@ export function ReconApp() {
     const r = parseSessionJson(await file.text());
     if (!r.ok) return setNotice(r.message);
     await apply(r.session);
-    setNotice(`Imported session "${r.session.name}".`);
+    setNotice(`Imported session "${r.session.name}".${driveActive ? SOURCE_NOTE : ""}`);
   };
   const onDeleteAll = async () => {
     if (!window.confirm("Delete all saved sessions and the autosave from this browser? This cannot be undone.")) return;

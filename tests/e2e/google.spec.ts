@@ -201,3 +201,18 @@ test("I6-AC-14/21: manual upload still works, and the active source is always cl
   await panel(page).getByRole("button", { name: "Use Drive bundle" }).click();
   await expect(panel(page).getByText("Active SCC source: Google Drive bundle")).toBeVisible();
 });
+
+test("I6-D5: loading a saved session while the Drive bundle is active switches to manual files", async ({ page }) => {
+  await mockGoogle(page);
+  await page.goto("/");
+  await page.getByRole("region", { name: "Worksheets" }).locator('input[type="file"]').setInputFiles(path.join(FX, "worksheet-1001.xlsx"));
+  await expect(page.getByRole("button", { name: /Store 1001/ })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Save session" }).click();
+  const load = page.getByRole("button", { name: "Load session Saved session" });
+  await expect(load).toBeVisible();
+  await signIn(page).click();
+  await expect(panel(page).getByText("Active SCC source: Google Drive bundle")).toBeVisible();
+  await load.click();
+  await expect(panel(page).getByText("Active SCC source: Manual files")).toBeVisible();
+  await expect(page.getByText(/Switched to manual files: the session's own SCC data/)).toBeVisible();
+});
