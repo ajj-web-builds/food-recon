@@ -1,0 +1,34 @@
+name: Bug
+description: Something is broken.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+      description: Link the acceptance item if one exists.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce, URL, device and browser
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options: [Blocker (site down or data loss), High, Medium, Low]
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: "Builders: add a failing test that reproduces the bug first, then fix it."

@@ -1,0 +1,42 @@
+name: Build order
+description: A scoped piece of work for Claude Code or Codex to build.
+title: "[Build] "
+labels: [build]
+body:
+  - type: input
+    id: spec
+    attributes:
+      label: Spec link
+      description: Link to the SPEC.md section this implements.
+      placeholder: docs/SPEC.md#pages
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance items
+      description: IDs from docs/ACCEPTANCE.md, one per line, each with a one-line summary.
+      placeholder: "AC-4: contact form validates email"
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Design notes
+      description: Layout, copy, colors, references, mobile behavior.
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      options: [S (under 100 lines), M (100-300 lines), L (split it first)]
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What not to touch.
+  - type: markdown
+    attributes:
+      value: |
+        Builders: follow AGENTS.md. Open one small PR that links this issue, add tests for each acceptance item, and update docs and CHANGELOG.md in the same PR.

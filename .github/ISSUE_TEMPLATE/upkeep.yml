@@ -1,0 +1,24 @@
+name: Upkeep
+description: Maintenance, dependency, security or monitoring work.
+title: "[Upkeep] "
+labels: [upkeep]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [Dependency update, Security fix, Performance, Monitoring, Docs, Cleanup]
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: What needs doing and why
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: How to verify it is done
+    validations:
+      required: true
