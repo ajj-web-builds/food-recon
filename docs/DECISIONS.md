@@ -12,6 +12,7 @@ ADR style. Add newest at the top. Every new dependency needs an entry.
 - **Overrides:** `package.json` overrides `unzipper` (^0.12.5, Zip Slip, high) and `uuid` (^14.0.3) because exceljs 4.4.0 pulls vulnerable versions; exceljs only uses jszip for reading in the browser. Remaining moderate `glob`/`archiver` advisories (exceljs write-path dependencies) are below the CI gate (`--audit-level=high`); revisit when exceljs releases a fix.
 - **Rejected:** npm `xlsx` 0.18.x. It has known vulnerabilities (prototype pollution and ReDoS) and no fixed release on npm, so it would fail `npm audit` in CI.
 - **Consequences:** No server-side processing; heavy libraries are dynamically imported only when files are dropped.
+- **Phase 4 additions:** CSP and security headers live in `next.config.ts` (`connect-src 'self'`, `worker-src 'self' blob:`). Dev dependency `axe-core` (declared explicitly, it was already in the lockfile through Lighthouse) runs accessibility checks in Playwright; it is used directly instead of `@axe-core/playwright` to avoid a second package I cannot lock without running npm.
 
 ## ADR-0003: Give the Claude workflow write permissions
 - **Date:** 2026-12-14

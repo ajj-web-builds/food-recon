@@ -28,6 +28,9 @@ export function SessionsPanel(p: Props) {
       <p className="mt-1 text-base">
         Your work is autosaved in this browser only. Nothing is uploaded. Saved sessions hold parsed results, not the original files.
       </p>
+      <p className="mt-1 text-base font-bold">
+        Warning: an exported JSON session file contains your real store data. Keep it somewhere private.
+      </p>
 
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Export">
         <button type="button" className={btn} disabled={!p.hasData} onClick={p.onExportCsv}>
