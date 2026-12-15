@@ -19,13 +19,11 @@ import type { ReviewProgress, SessionData, WorksheetSummary } from "@/lib/types"
 import { TwoPane } from "./TwoPane";
 import { GroupStatusBadge, StatusBadge, btnPlain, fmtDate, fmtPeriod, inputCls, plural } from "./ui";
 
-type Tab = "side" | "check";
+export type Tab = "side" | "check";
 const TABS: { id: Tab; label: string }[] = [
   { id: "side", label: "Side by side" },
   { id: "check", label: "By check" },
 ];
-// The chosen tab is remembered while the page stays open, so Prev/Next and the switcher keep it.
-let lastTab: Tab = "side";
 
 const SUMMARY_LABELS: [keyof WorksheetSummary, string][] = [
   ["beginningFoodInventory", "Beginning food inventory"],
@@ -168,6 +166,9 @@ interface Props {
   groups: StoreGroup[];
   index: number;
   progress: ReviewProgress;
+  /** The chosen tab lives in the parent so Prev/Next and the switcher keep it. */
+  tab: Tab;
+  onTab: (t: Tab) => void;
   onReview: (key: string, patch: ReviewPatch) => void;
   onDone: (id: string, done: boolean) => void;
   onSelect: (index: number) => void;
@@ -175,15 +176,11 @@ interface Props {
   onExportCsv: () => void;
 }
 
-export function StoreDetail({ data, allResults, groups, index, progress, onReview, onDone, onSelect, onBack, onExportCsv }: Props) {
+export function StoreDetail({ data, allResults, groups, index, progress, tab, onTab, onReview, onDone, onSelect, onBack, onExportCsv }: Props) {
   const group = groups[index];
-  const [tab, setTabState] = useState<Tab>(lastTab);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ side: null, check: null });
   const pairing = useMemo(() => buildPairing(data, allResults, group.store, group.periodStart), [data, allResults, group.store, group.periodStart]);
-  const setTab = (t: Tab) => {
-    lastTab = t;
-    setTabState(t);
-  };
+  const setTab = onTab;
   const onTabKey = (e: KeyboardEvent, i: number) => {
     const to = e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i + TABS.length - 1) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
     if (to < 0) return;

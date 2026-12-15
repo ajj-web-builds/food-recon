@@ -89,6 +89,13 @@ export interface StorePairing {
 
 // ---- helpers ----
 
+/** "Beverage week 2026-01-05 to 2026-01-11", taken from the engine's reason text; falls back to the result date. */
+function beverageLabel(r: CheckResult): string {
+  const m = /(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})/.exec(r.reason);
+  if (m) return `Beverage week ${m[1]} to ${m[2]}`;
+  return `Beverage ${r.date ?? ""}`.trim();
+}
+
 const RANK: Record<CheckStatus, number> = { Flag: 2, "Needs review": 1, Matched: 0 };
 function worst(rs: CheckResult[]): CheckStatus | null {
   return rs.reduce<CheckStatus | null>((w, r) => (w === null || RANK[r.status] > RANK[w] ? r.status : w), null);
@@ -369,7 +376,7 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
         mk(
           {
             id: `L|${r.key}`, side: "left", kind: r.checkType === "Beverage" ? "beverage" : r.checkType === "Cash" ? "cash" : "other",
-            period: period0, label: r.checkType === "Beverage" ? `Beverage ${r.date ?? ""}`.trim() : `${r.checkType} ${r.invoice}`.trim(),
+            period: period0, label: r.checkType === "Beverage" ? beverageLabel(r) : `${r.checkType} ${r.invoice}`.trim(),
             date: r.date, invoice: r.invoice, amount: r.worksheetAmount,
             status: inside ? "checked-inside-worksheet" : "needs-review",
           },

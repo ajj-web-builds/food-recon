@@ -26,7 +26,7 @@ import { Dashboard, SummaryStrip } from "./Dashboard";
 import { DrivePanel, type SccSource } from "./DrivePanel";
 import { PrintView } from "./PrintView";
 import { SessionsPanel } from "./SessionsPanel";
-import { StoreDetail } from "./StoreDetail";
+import { StoreDetail, type Tab as StoreTab } from "./StoreDetail";
 import { UploadPanels, type CreditLinkProps } from "./UploadPanels";
 
 const AUTOSAVE_ID = "autosave";
@@ -60,6 +60,7 @@ export function ReconApp() {
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [progress, setProgress] = useState<ReviewProgress>(emptyProgress);
   const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<StoreTab>("side");
   const [hydrated, setHydrated] = useState(false);
   // Count of upload batches still being read, so "Reading files…" stays up until all of them finish.
   const [pending, setPending] = useState(0);
@@ -408,6 +409,8 @@ export function ReconApp() {
               groups={groups}
               index={index}
               progress={progress}
+              tab={tab}
+              onTab={setTab}
               onReview={onReview}
               onDone={onDone}
               onSelect={(i) => setSelected(groups[i]?.id ?? null)}

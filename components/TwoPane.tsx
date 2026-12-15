@@ -124,12 +124,18 @@ export function TwoPane({ pairing, results, progress, onReview }: Props) {
             <span className="text-base font-bold">{it.label}</span>
           </span>
           <span className="text-base">
-            {fmtDate(it.date)} · {it.invoice || "no invoice"} · <strong>{money(it.amount)}</strong>
+            {it.kind === "beverage" ? (
+              // The week range is in the label; show the date only when it is a delivery date, and the amount when there is one.
+              <>{it.amount !== null ? <strong>{money(it.amount)}</strong> : <span>No amount</span>}</>
+            ) : (
+              <>
+                {fmtDate(it.date)} · {it.invoice || "no invoice"} · <strong>{money(it.amount)}</strong>
+              </>
+            )}
           </span>
           {detail && <span className="text-base font-bold">{detail}</span>}
           {isLeft && cText && <span className="text-base md:hidden">Compared with: {cText}</span>}
           {!isLeft && cText && <span className="text-base">Compared with: {cText}</span>}
-          {!isLeft && it.status === "not-on-worksheet" && <span className="text-sm font-bold">Not on this store&apos;s worksheet</span>}
         </button>
         {acts.map((r) => (
           <div key={r.key} className="border-t-2 border-black bg-neutral-100 px-3 py-1">
@@ -191,6 +197,7 @@ export function TwoPane({ pairing, results, progress, onReview }: Props) {
           {stat(s.mismatch, "Amount differs")}
           {stat(s.notFound, "Not found")}
           {stat(s.notOnWorksheet, "Not on worksheet")}
+          {stat(s.needsReview, "Needs review")}
         </ul>
         <div className="ml-auto flex gap-2" role="group" aria-label="Show">
           {[false, true].map((v) => (
