@@ -39,6 +39,24 @@ Source of truth: issue #4 (AC-1 to AC-34). Tests include the ID in their name. V
 | AC-33 | Reviewed/Resolved, notes, Done, autosave through `lib/storage` | tests/unit/review.test.ts, tests/e2e/recon.spec.ts |
 | AC-34 | Persistence across switches, reload, Done status, JSON keeps progress | tests/e2e/recon.spec.ts |
 
+## Phase 2: Google sign-in and Drive SCC source (issue #6)
+Test names use the `I6-AC-n` prefix to stay apart from issue #4's numbering.
+
+| ID | Acceptance item | Verified by |
+|----|-----------------|-------------|
+| I6-AC-1 to 3 | `SccBundle`, strict validator, deterministic builder | tests/unit/scc-bundle.test.ts |
+| I6-AC-4 to 7 | `npm run scc:bundle` CLI, Node PDF parsing, usage docs | tests/unit/scc-cli.test.ts, README, docs/SCC-BUNDLE.md |
+| I6-AC-8, 17, 18, 22 | GIS wrapper, Drive provider, memory-only token, read-only GETs | tests/unit/gis.test.ts, tests/unit/drive.test.ts |
+| I6-AC-9 | Folder ID default, validated override, reset | tests/unit/drive.test.ts, tests/e2e/google.spec.ts |
+| I6-AC-10 | Newest bundle, strict validation, distinct errors | tests/unit/drive.test.ts, tests/e2e/google.spec.ts |
+| I6-AC-11 | Bundle gives the same results as manual upload | tests/unit/drive.test.ts |
+| I6-AC-12, 14, 16 | Source panel (Pulled at CT, Period, counts, stores), Refresh, source switch, sign in/out | tests/e2e/google.spec.ts, tests/unit/stale.test.ts |
+| I6-AC-13 | Staleness warning over 36 h (35h59m / 36h01m) | tests/unit/stale.test.ts, tests/e2e/google.spec.ts |
+| I6-AC-15 | No client ID: manual only, no Google script or call | tests/e2e/drive-fallback.spec.ts |
+| I6-AC-19, 20 | CSP additions, ADR-0006, privacy text | next.config.ts, docs/DECISIONS.md, docs/SPEC.md |
+| I6-AC-21, 23 | Google fully mocked in e2e; axe on signed-out, signed-in, stale, error and settings states | tests/e2e/google.spec.ts |
+| I6-AC-24 to 26 | No regressions, docs, `.env.example` | CI, docs/, CHANGELOG.md |
+
 Template smoke tests (health endpoint and home page) are named SMOKE-1 to SMOKE-3 in tests/e2e/smoke.spec.ts and tests/unit/health.test.ts.
 
 ## Always-on quality gates (enforced by CI)

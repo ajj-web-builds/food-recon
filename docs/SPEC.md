@@ -26,9 +26,9 @@ Bold, high contrast, thick black borders, 44px touch targets, status never by co
 Parsed, normalized data only; original files are not stored. Stored in IndexedDB (localStorage fallback) through `lib/storage`, in this browser only. Real exports are confidential: the repo, tests and screenshots use synthetic data only (stores 1001-1003). `.gitignore` blocks `*.xlsx` and `*.pdf` outside `tests/fixtures/`, plus `/samples/` and `/private/`.
 
 ## Integrations
-None. CSP sets `connect-src 'self'`; no analytics, CDN scripts or CDN fonts; the pdfjs worker is bundled. No env vars.
+Optional Google Drive SCC source (ADR-0006): Google Identity Services token client, scope `drive.readonly`, one bundle file read from a Drive folder, token in memory only. CSP allows only `accounts.google.com` (GIS script, frame, token calls) and `www.googleapis.com` in addition to `self`. No analytics, CDN fonts or other scripts; the pdfjs worker is bundled. Env vars: `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_SCC_FOLDER_ID` (see `.env.example`).
 
-SCC data enters only through the `SourceProvider` interface (`lib/sources`); the first implementation is `ManualUploadSourceProvider`. Planned, not built: SCC data auto-fetched each morning behind `SourceProvider` (likely a private Google Drive folder via Google sign-in). Worksheets stay manual. A remote provider sends data out of the browser, so it needs its own privacy ADR first (see ADR-0004).
+SCC data enters only through the `SourceProvider` interface (`lib/sources`), chosen in `lib/sources/config.ts`. Two sources: `ManualUploadSourceProvider` (always available) and `DriveSourceProvider` (the newest `scc-*.json` bundle from a private Drive folder after Google sign-in; hidden when no client ID is configured). One source is active at a time, shown in the SCC panel, never mixed; stale data (pulled over 36 hours ago) shows a `role="status"` warning but still runs. Worksheets stay manual and never leave the browser. See ADR-0006 and `docs/SCC-BUNDLE.md`.
 
 ## Out of scope
-Logins, server storage, auth or Google/Drive code, editing worksheets, real data in the repo.
+Server storage, user accounts, writing to Drive, other Drive files, editing worksheets, real data in the repo.
