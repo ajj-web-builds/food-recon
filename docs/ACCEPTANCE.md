@@ -57,6 +57,17 @@ Test names use the `I6-AC-n` prefix to stay apart from issue #4's numbering.
 | I6-AC-21, 23 | Google fully mocked in e2e; axe on signed-out, signed-in, stale, error and settings states | tests/e2e/google.spec.ts |
 | I6-AC-24 to 26 | No regressions, docs, `.env.example` | CI, docs/, CHANGELOG.md |
 
+## Phase 3: Two-pane store view (issue #7)
+Phase 1 (data side) is done; UI rows are filled in by phases 2 and 3. Tests use the `I7-AC-n` prefix.
+
+| ID | Behavior | Verified by |
+|----|----------|-------------|
+| I7-AC-2, 4, 5, 6 (data) | Pairing model: counterpart, statuses, "missing from" label, signed difference, no false not-found | tests/unit/pairing.test.ts |
+| I7-AC-2 (transfers) | A transfer pair appears on both stores' views with the same result key | tests/unit/pairing.test.ts |
+| I7-AC-7 (counts) | Summary flags equal the engine's flag count for the store | tests/unit/pairing.test.ts |
+| I7-AC-1, 3, 7 (UI), 8, 9, 10 | Two panes, linking, summary bar, responsive, accessible status, nothing lost | Phase 2 (UI), phase 3 (e2e): pending |
+| I7-AC-11 to 13 | e2e, docs (ADR-0007), privacy and CI | Phase 3: pending |
+
 Template smoke tests (health endpoint and home page) are named SMOKE-1 to SMOKE-3 in tests/e2e/smoke.spec.ts and tests/unit/health.test.ts.
 
 ## Always-on quality gates (enforced by CI)
