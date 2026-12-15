@@ -85,7 +85,11 @@ function cleanProgress(raw: unknown): ReviewProgress {
     );
   }
   if (isObj(raw.storeDone)) {
-    out.storeDone = Object.fromEntries(Object.entries(raw.storeDone).filter(([, v]) => v === true));
+    out.storeDone = Object.fromEntries(
+      Object.entries(raw.storeDone)
+        .filter(([, v]) => v === true)
+        .map(([k]): [string, boolean] => [k, true]),
+    );
   }
   return out;
 }
