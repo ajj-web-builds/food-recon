@@ -15,7 +15,7 @@ One user type, a DM, on a phone (390px) or laptop (1280px). No logins. A workshe
 | P-2 | Dashboard | One card per store/period (flags, to review, matched, progress, status as text and icon) plus a summary strip. | Must |
 | P-3 | Store detail | Results grouped by check type, flags first; status and type filters, text search, expandable rows, worksheet summary. | Must |
 | P-4 | Store-by-store progress | Prev/Next (sticky bottom bar on mobile), store switcher with status and flag count, `[` and `]` shortcuts. Per result Reviewed/Resolved and a note; per store Done. Autosaved through `lib/storage` on every change and restored on switch, reload and reopen. | Must |
-| P-5 | Export and sessions | CSV of flags, print view, JSON export/import (validated, versioned), save/load/delete sessions, Delete all local data. | Must |
+| P-5 | Export and sessions | CSV of Flag and Needs review rows (all stores, or the open store only), print view, JSON export/import (validated, versioned), save/load/delete sessions, Delete all local data. | Must |
 
 Checks (`lib/checks`): food invoices, credits, transfers, beverage weeks, Food Bought (Cash). $0.01 tolerance. Reason codes are listed in docs/DECISIONS.md (ADR-0005).
 

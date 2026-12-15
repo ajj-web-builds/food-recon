@@ -7,6 +7,11 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 ### Fixed
 - Claude workflow: gave the job token write access to contents, pull requests and issues so @claude can push its branch and open a PR; merging stays human-only.
 
+- Build: exceljs is loaded from its browser bundle (`exceljs/dist/exceljs.bare.min.js`, with a type shim) so Turbopack no longer tries to bundle the Node build.
+- Uploads: a pending-batch counter keeps "Reading files…" up until every batch finishes, and a thrown parse error now produces an error chip.
+- Session import validates every nested field (types, known line kinds, ISO dates) before accepting; manual credit links are saved with sessions, autosave and JSON export (keyed by credit invoice numbers).
+- Unknown worksheet lines now produce a Needs review result (`UNKNOWN_LINE_TYPE`, check type "Worksheet lines"). CSV export includes Flag and Needs review rows, for all stores or the open store. Worksheet summary starts collapsed, filters are compact, the store switcher label is shorter, a polite live region announces results, and DATE_DIFFERS shows the PDF Food SUBTOTAL.
+
 ### Added
 - Phase 4 of the food reconciliation app (#4): fixed the `storeDone` import typing, manual Credit items to credit request link dropdown, Playwright e2e (reference scenario, persistence, exports, no cross-origin requests, axe), Content-Security-Policy with `connect-src 'self'`, a real-data warning on JSON export, and SPEC, ACCEPTANCE, ADR and README updates. Template smoke tests renamed SMOKE-1 to SMOKE-3.
 - Phase 3 of the food reconciliation app (#4): UI. Worksheets and SCC data upload panels (content detection, file chips, warnings, lazy-loaded pdfjs/exceljs), dashboard with store cards and summary strip, store detail (grouped results, filters, search, expandable rows, worksheet summary), store switcher with Prev/Next and `[` `]` shortcuts, Reviewed/Resolved/notes and per-store Done with autosave and restore, CSV export of flags, print view, JSON session export/import, saved sessions and Delete all local data.
