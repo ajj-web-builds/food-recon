@@ -3,7 +3,8 @@ import type { ParseResult } from "../types";
 
 export async function loadWorkbook(bytes: ArrayBuffer | Uint8Array): Promise<ExcelJS.Workbook> {
   // Dynamic import: exceljs is heavy and only needed once files are dropped.
-  const mod = await import("exceljs");
+  // The browser bundle: the default Node build pulls in unzipper and AWS modules that Turbopack cannot resolve.
+  const mod = await import("exceljs/dist/exceljs.bare.min.js");
   const WorkbookCtor = (mod.default ?? mod).Workbook;
   const wb = new WorkbookCtor();
   await wb.xlsx.load((bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)) as unknown as ArrayBuffer);
