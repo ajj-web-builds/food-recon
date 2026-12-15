@@ -35,7 +35,10 @@ const ORDER_SPEC: Spec<OrderRow> = {
   salesOrder: "text",
   stockShortage: "text",
   scc: "text",
+  totalDollars: "numberOrNull",
 };
+/** Additive fields: older bundles without them stay valid (the field is simply absent). */
+const OPTIONAL_KEYS = new Set(["totalDollars"]);
 const INVOICE_SPEC: Spec<InvoicePdf> = {
   invoiceNo: "text",
   invoiceDate: "date",
@@ -129,6 +132,7 @@ function readRows<T>(v: unknown, spec: Spec<T>, name: string): { ok: true; value
     if (!isObj(row)) return fail(`${path} must be an object`);
     const clean: Record<string, unknown> = {};
     for (const key of Object.keys(spec) as (keyof T & string)[]) {
+      if (row[key] === undefined && OPTIONAL_KEYS.has(key)) continue;
       const err = checkField(row[key], spec[key], `${path}.${key}`);
       if (err) return fail(err);
       clean[key] = row[key];
@@ -236,28 +240,47 @@ export interface SccBuildInput {
   warnings?: string[];
 }
 
+/** An ISO timestamp with Z or a UTC offset, normalized to UTC with a Z and no milliseconds; null when it is not one. */
+export function normalizeTimestamp(v: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.exec(v);
+  if (!m || !isIsoDate(m[1])) return null;
+  const ms = Date.parse(v);
+  if (Number.isNaN(ms)) return null;
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 /** Validate the manifest the pipeline writes next to the raw files. Never throws. */
 export function validateManifest(input: unknown): ParseResult<SccManifest> {
   const err = (message: string): ParseResult<SccManifest> => ({ ok: false, error: { code: "INVALID_MANIFEST", message: `manifest.json is not valid: ${message}.` } });
   if (!isObj(input)) return err("it must be a JSON object");
-  for (const k of Object.keys(input)) {
-    if (!["pulledAt", "periodStart", "periodEnd", "stores"].includes(k)) return err(`unknown field “${k.slice(0, 40)}”`);
-  }
-  if (!isIsoTimestamp(input.pulledAt)) return err("pulledAt must be a UTC time like 2026-01-19T12:02:00Z");
+  // Unknown keys (periodLabel, orderDateRange, ...) are ignored on purpose: only the fields below are ever copied.
+  const pulledAt = typeof input.pulledAt === "string" ? normalizeTimestamp(input.pulledAt) : null;
+  if (!pulledAt) return err("pulledAt must be a time like 2026-01-19T12:02:00Z (a UTC offset such as -06:00 is also fine)");
   if (!isIsoDate(input.periodStart)) return err("periodStart must be a date written YYYY-MM-DD");
   if (!isIsoDate(input.periodEnd)) return err("periodEnd must be a date written YYYY-MM-DD");
   if (input.periodStart > input.periodEnd) return err("periodStart must not be after periodEnd");
-  const m: SccManifest = { pulledAt: input.pulledAt, periodStart: input.periodStart, periodEnd: input.periodEnd };
+  const m: SccManifest = { pulledAt, periodStart: input.periodStart, periodEnd: input.periodEnd };
   if (input.stores !== undefined) {
-    if (!Array.isArray(input.stores) || input.stores.some((s) => typeof s !== "string" || s.trim() === "")) return err("stores must be a list of store numbers");
-    m.stores = input.stores as string[];
+    if (!Array.isArray(input.stores)) return err("stores must be a list of store numbers");
+    // Strings, or objects that carry a "store" field. Nothing else on the object (DM names, counts) is read.
+    const nums: string[] = [];
+    for (const s of input.stores) {
+      const v = isObj(s) ? s.store : s;
+      if ((typeof v !== "string" && typeof v !== "number") || String(v).trim() === "") return err("stores must be a list of store numbers");
+      nums.push(String(v).trim());
+    }
+    if (nums.length > 0) m.stores = nums;
   }
   return { ok: true, data: m, warnings: [] };
 }
 
 function pick<T>(row: T, spec: Spec<T>): T {
   const out: Record<string, unknown> = {};
-  for (const k of Object.keys(spec)) out[k] = (row as Record<string, unknown>)[k];
+  for (const k of Object.keys(spec)) {
+    const v = (row as Record<string, unknown>)[k];
+    if (v === undefined && OPTIONAL_KEYS.has(k)) continue;
+    out[k] = v;
+  }
   return out as T;
 }
 
@@ -276,7 +299,7 @@ function dedupeSort<T>(rows: T[], spec: Spec<T>, key: (r: T) => string[]): T[] {
 /** Pure: parsed files plus manifest in, a deterministic bundle out (same input, same bytes). */
 export function buildSccBundle(input: SccBuildInput): SccBundle {
   const { manifest } = input;
-  const orders = dedupeSort(input.orders, ORDER_SPEC, (r) => [r.invoice, r.store]);
+  const orders = dedupeSort(input.orders, ORDER_SPEC, (r) => (r.invoice ? [r.invoice, r.store] : ["", r.store, r.salesOrder]));
   const invoices = dedupeSort(input.invoices, INVOICE_SPEC, (r) => [r.invoiceNo]);
   const creditList = dedupeSort(input.creditList, CREDIT_LIST_SPEC, (r) => [r.crNo]);
   const creditItems = dedupeSort(input.creditItems, CREDIT_ITEM_SPEC, (r) => [r.creditInvoiceNo, r.item]);

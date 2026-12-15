@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFile } from "../lib/parse/detect";
 import { buildSccBundle, validateManifest, validateSccBundle } from "../lib/scc/bundle";
+import { normalizeStore } from "../lib/util";
 import type { CreditItemRow, CreditRequestRow, InvoicePdf, OrderRow, ParsedFile } from "../lib/types";
 
 export interface CliResult {
@@ -22,6 +23,20 @@ async function isDir(p: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+async function isFile(p: string): Promise<boolean> {
+  try {
+    return (await stat(p)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Store number from a file name like My_Order_01001.xlsx or "Store Credit Request Details_1002.xlsx" (last 3-5 digit run). */
+function storeFromName(name: string): string {
+  const m = [...name.replace(/\.[^.]+$/, "").matchAll(/(\d{3,5})(?!\d)/g)].pop();
+  return m ? normalizeStore(m[1]) : "";
 }
 
 /** File names (not paths) with the given extension, sorted so runs are repeatable. A missing folder gives []. */
@@ -95,7 +110,28 @@ export async function runSccBundle(rawDir: string | undefined, outFile: string |
     }
     addWarnings(name, "warnings" in f ? f.warnings : []);
   }
-  if (counts.orderFiles === 0) return failure("No My Orders export was found in the raw folder (a top-level .xlsx file).");
+
+  // Real layout: my_orders/ (one xlsx per store) and credit_requests/ (one xlsx per store). The store comes from the
+  // file content; the file name is only a fallback for rows that have none.
+  for (const name of await listFiles(path.join(rawDir, "my_orders"), ".xlsx")) {
+    const r = await load(path.join(rawDir, "my_orders"), name);
+    if (!r.ok) return failure(r.message);
+    if (r.file.kind !== "orders") return failure(`The file ${name} is not a My Orders export.`);
+    const fallback = storeFromName(name);
+    orders.push(...r.file.data.map((o) => (o.store || !fallback ? o : { ...o, store: fallback })));
+    counts.orderFiles++;
+    addWarnings(name, r.file.warnings);
+  }
+  for (const name of await listFiles(path.join(rawDir, "credit_requests"), ".xlsx")) {
+    const r = await load(path.join(rawDir, "credit_requests"), name);
+    if (!r.ok) return failure(r.message);
+    if (r.file.kind !== "credit-list") return failure(`The file ${name} is not a Credit Request list export.`);
+    const fallback = storeFromName(name);
+    creditList.push(...r.file.data.map((c) => (c.store || !fallback ? c : { ...c, store: fallback })));
+    counts.creditListFiles++;
+    addWarnings(name, r.file.warnings);
+  }
+  if (counts.orderFiles === 0) return failure("No My Orders export was found in the raw folder (a top-level .xlsx file or my_orders/).");
 
   for (const name of await listFiles(path.join(rawDir, "invoices"), ".pdf")) {
     const r = await load(path.join(rawDir, "invoices"), name);
@@ -104,6 +140,46 @@ export async function runSccBundle(rawDir: string | undefined, outFile: string |
     invoices.push(r.file.data);
     counts.pdfs++;
     addWarnings(name, r.file.warnings);
+  }
+
+  // Total $ per order (the export omits it). Matched by store + invoice, else store + sales order.
+  const totalsPath = path.join(rawDir, "my_orders_totals.json");
+  if (await isFile(totalsPath)) {
+    let totals: unknown;
+    try {
+      totals = JSON.parse(await readFile(totalsPath, "utf8"));
+    } catch {
+      return failure("my_orders_totals.json is not valid JSON.");
+    }
+    if (!Array.isArray(totals)) return failure("my_orders_totals.json must be a list.");
+    const byInvoice = new Map<string, number | null>();
+    const bySales = new Map<string, number | null>();
+    for (const t of totals) {
+      if (typeof t !== "object" || t === null) continue;
+      const row = t as Record<string, unknown>;
+      const store = normalizeStore(row.store);
+      const amount = typeof row.totalDollars === "number" && Number.isFinite(row.totalDollars) ? row.totalDollars : null;
+      if (typeof row.invoice === "string" && row.invoice.trim()) byInvoice.set(`${store}|${row.invoice.trim()}`, amount);
+      if (typeof row.salesOrder === "string" && row.salesOrder.trim()) bySales.set(`${store}|${row.salesOrder.trim()}`, amount);
+    }
+    for (let i = 0; i < orders.length; i++) {
+      const o = orders[i];
+      const hit = o.invoice ? byInvoice.get(`${o.store}|${o.invoice}`) : undefined;
+      const viaSales = hit === undefined && o.salesOrder ? bySales.get(`${o.store}|${o.salesOrder}`) : undefined;
+      orders[i] = { ...o, totalDollars: hit ?? viaSales ?? null };
+    }
+  }
+
+  // An order with no invoice yet is normal. A PDF with no order, and a Total $ that disagrees with the PDF, are warnings only.
+  const orderInvoices = new Set(orders.map((o) => o.invoice).filter(Boolean));
+  for (const inv of invoices) {
+    if (!orderInvoices.has(inv.invoiceNo)) warnings.push(`Invoice ${inv.invoiceNo} has no matching order in the My Orders exports.`);
+  }
+  for (const o of orders) {
+    const inv = o.invoice ? invoices.find((i) => i.invoiceNo === o.invoice) : undefined;
+    if (inv && typeof o.totalDollars === "number" && inv.totalDue !== null && Math.abs(o.totalDollars - inv.totalDue) > 0.01) {
+      warnings.push(`Invoice ${inv.invoiceNo}: Total $ ${o.totalDollars.toFixed(2)} differs from the PDF TOTAL AMOUNT DUE ${inv.totalDue.toFixed(2)}. The PDF amounts are used.`);
+    }
   }
 
   for (const name of await listFiles(path.join(rawDir, "credit-items"), ".xlsx")) {

@@ -27,6 +27,25 @@ Exit code 0 on success. Exit code 1, with a plain-English message on stderr, whe
 - Top-level `.xlsx` files are classified by their content, never by file name. At least one must be a My Orders export. Other Excel files at the top level (for example a worksheet) are skipped with a note.
 - Raw folders are real data. `/raw/` and `/scc-*.json` are in `.gitignore`.
 
+### Real layout written by the pipeline (also supported)
+
+```
+<rawDir>/manifest.json
+<rawDir>/my_orders/My_Order_<store>.xlsx                             one My Orders export per store
+<rawDir>/my_orders_totals.json                                       Total $ per order (the export omits it)
+<rawDir>/invoices/INV_<SCC>_<invoice>.pdf
+<rawDir>/credit_requests/Store Credit Request Details_<store>.xlsx   one credit list per store
+<rawDir>/credit-items/<CR No>.xlsx                                   one Credit Request Items file per credit request
+```
+
+- The manifest may carry extra keys (`periodLabel`, `orderDateRange`, and so on); they are ignored. `stores` may be strings or objects: only `stores[].store` is read, so DM names and per-store counts never reach the bundle.
+- `pulledAt` may carry a UTC offset (`2026-01-19T06:02:00-06:00`). It is written to the bundle as UTC with a `Z`.
+- `my_orders_totals.json` is a list of `{ store, orderDate, invoice, salesOrder, status, totalDollars, scc }`. Each total is merged into `orders[].totalDollars`, matched by store + invoice, else store + sales order. An order with no match gets `null`.
+- The Food SUBTOTAL always comes from the invoice PDF, never from Total $. When Total $ and the PDF TOTAL AMOUNT DUE differ by more than $0.01, a warning is added to the bundle and nothing fails.
+- An order with no invoice yet is kept (empty `invoice`, no PDF). A PDF with no matching order is only a warning.
+- The store comes from the file content; the file name is only a fallback when a row has no store.
+- Both layouts can be mixed in one folder.
+
 ## Schema (version 1)
 
 Dates are ISO `YYYY-MM-DD`. Timestamps are ISO 8601 UTC ending in `Z`. Money is a number in dollars. Store numbers have no leading zeros.
@@ -38,7 +57,7 @@ Dates are ISO `YYYY-MM-DD`. Timestamps are ISO 8601 UTC ending in `Z`. Money is 
 | `periodStart` | date | Start of the period-to-date window. Not after `periodEnd`. |
 | `periodEnd` | date | End of the window (usually the pull date). |
 | `stores` | list of text | Stores covered. Sorted (numeric order), unique, no leading zeros. |
-| `orders` | list of `OrderRow` | My Orders rows. |
+| `orders` | list of `OrderRow` | My Orders rows. Each may carry `totalDollars` (number or null, the order's Total $ from `my_orders_totals.json`). The field is additive: version stays 1 and bundles without it stay valid. |
 | `invoices` | list of `InvoicePdf` | One per invoice PDF: `invoiceNo`, `invoiceDate`, `store`, `foodSubtotal`, `nonFoodSubtotal`, `totalTaxes`, `totalDue`. |
 | `creditList` | list of `CreditRequestRow` | Credit Request list rows. May be empty. |
 | `creditItems` | list of `CreditItemRow` | Credit item rows from every Credit Request Items file, as one flat list. May be empty. |
@@ -81,7 +100,7 @@ The row types are the same TypeScript types the parsers return (`OrderRow`, `Inv
 
 | List | Natural key |
 | --- | --- |
-| `orders` | invoice + store |
+| `orders` | invoice + store (store + sales order when the invoice is empty) |
 | `invoices` | invoiceNo |
 | `creditList` | crNo |
 | `creditItems` | creditInvoiceNo + item |

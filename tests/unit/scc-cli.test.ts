@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runSccBundle } from "../../scripts/scc-bundle";
-import { buildInvoicePdf, buildOrders } from "../fixtures/build-fixtures";
+import { buildCreditList, buildInvoicePdf, buildOrders } from "../fixtures/build-fixtures";
 import { validateSccBundle } from "@/lib/scc/bundle";
 
 // Synthetic only: stores 1001-1003 built from tests/fixtures/generated plus a store 1003 order and invoice made here.
@@ -160,5 +160,73 @@ describe("I6-AC-4/6: scc:bundle CLI", () => {
       expect(r.code).toBe(1);
       expect(r.lines[0]).toContain("oops.xlsx is not a Credit Request Items export");
     });
+  });
+});
+
+describe("D6: the real raw layout", () => {
+  it("builds from my_orders, my_orders_totals.json, credit_requests and credit-items, with warnings only for odd data", async () => {
+    const dir = sandbox("real-layout");
+    for (const d of ["my_orders", "invoices", "credit_requests", "credit-items"]) mkdirSync(path.join(dir, d));
+    writeFileSync(
+      path.join(dir, "manifest.json"),
+      JSON.stringify({
+        pulledAt: "2026-01-19T06:02:00-06:00",
+        periodStart: "2026-01-05",
+        periodEnd: "2026-01-18",
+        periodLabel: "Synthetic label",
+        periodSource: "synthetic",
+        orderDateRange: ["2026-01-05", "2026-01-19"],
+        creditScope: "synthetic",
+        stores: ["1001", "1002", "1003"].map((s) => ({ store: s, dm: "Synthetic DM", orders: 1, invoices: 1, pdfs: 1, creditRequests: 0 })),
+      }),
+    );
+    const w = (rel: string, b: Uint8Array | string) => writeFileSync(path.join(dir, rel), b);
+    w("my_orders/My_Order_1001.xlsx", await buildOrders([{ date: "2026-01-06", store: "1001", invoice: "MN0000101" }]));
+    w("my_orders/My_Order_1002.xlsx", await buildOrders([{ date: "2026-01-06", store: "1002", invoice: "MN0000102" }]));
+    // Store 1003 has one order with no invoice yet.
+    w("my_orders/My_Order_1003.xlsx", await buildOrders([{ date: "2026-01-09", store: "1003", invoice: "MN0000301" }, { date: "2026-01-10", store: "1003", invoice: "" }]));
+    w(
+      "my_orders_totals.json",
+      JSON.stringify([
+        { store: "1001", orderDate: "01/06/2026", invoice: "MN0000101", salesOrder: "50000101", status: "Complete", totalDollars: 120.75, scc: "MN" },
+        { store: "1002", orderDate: "01/06/2026", invoice: "MN0000102", salesOrder: "50000102", status: "Complete", totalDollars: 999, scc: "MN" },
+        { store: "1003", orderDate: "01/09/2026", invoice: "MN0000301", salesOrder: "50000301", status: "Complete", totalDollars: 235.75, scc: "MN" },
+      ]),
+    );
+    // Total due = food + 12.50 non-food + 5.00 fee + 3.25 taxes.
+    w("invoices/INV_MN_MN0000101.pdf", await buildInvoicePdf({ invoiceNo: "MN0000101", invoiceDate: "2026-01-06", store: "1001", food: 100 }));
+    w("invoices/INV_MN_MN0000102.pdf", await buildInvoicePdf({ invoiceNo: "MN0000102", invoiceDate: "2026-01-06", store: "1002", food: 100 }));
+    w("invoices/INV_MN_MN0000301.pdf", await buildInvoicePdf({ invoiceNo: "MN0000301", invoiceDate: "2026-01-09", store: "1003", food: 215 }));
+    w("invoices/INV_MN_MN0000999.pdf", await buildInvoicePdf({ invoiceNo: "MN0000999", invoiceDate: "2026-01-09", store: "1001", food: 10 }));
+    w(
+      "credit_requests/Store Credit Request Details_1001.xlsx",
+      await buildCreditList([{ store: "01001", submitted: "2026-01-08", crNo: "700001", status: "Issued", invoice: "MN0000101", invoiceDate: "2026-01-06", total: 50, items: 1 }]),
+    );
+    copyFileSync(path.join(GEN, "credit-items-MN0000201.xlsx"), path.join(dir, "credit-items", "700001.xlsx"));
+
+    const outFile = path.join(root, "real-layout.json");
+    const r = await runSccBundle(dir, outFile);
+    expect(r.lines.join("\n")).not.toMatch(/Synthetic DM/);
+    expect(r.code).toBe(0);
+    const text = readFileSync(outFile, "utf8");
+    expect(text).not.toContain("Synthetic DM");
+    expect(text).not.toContain("periodLabel");
+    const v = validateSccBundle(JSON.parse(text));
+    expect(v.ok).toBe(true);
+    if (!v.ok) return;
+    const b = v.data;
+    expect(b.pulledAt).toBe("2026-01-19T12:02:00Z");
+    expect(b.periodEnd).toBe("2026-01-18");
+    expect(b.stores).toEqual(["1001", "1002", "1003"]);
+    expect(b.orders).toHaveLength(4);
+    expect(b.orders.find((o) => o.invoice === "MN0000101")?.totalDollars).toBe(120.75);
+    expect(b.orders.find((o) => o.invoice === "")).toMatchObject({ store: "1003", totalDollars: null });
+    expect(b.invoices).toHaveLength(4);
+    expect(b.creditList.map((c) => c.crNo)).toEqual(["700001"]);
+    expect(b.creditItems.length).toBeGreaterThan(0);
+    // Only warnings: an unmatched PDF and a Total $ that differs from the PDF.
+    expect(b.warnings.some((x) => x.includes("MN0000999") && x.includes("no matching order"))).toBe(true);
+    expect(b.warnings.some((x) => x.includes("MN0000102") && x.includes("differs"))).toBe(true);
+    expect(b.warnings.some((x) => x.includes("MN0000101"))).toBe(false);
   });
 });

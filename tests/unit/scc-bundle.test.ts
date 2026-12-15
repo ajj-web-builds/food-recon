@@ -226,10 +226,46 @@ describe("I6-AC-4: validateManifest", () => {
     expect(validateManifest({ ...manifest, stores: ["1001"] }).ok).toBe(true);
   });
   it("rejects bad manifests with plain-English reasons", () => {
-    for (const v of [null, [], { ...manifest, pulledAt: "yesterday" }, { ...manifest, periodStart: "x" }, { ...manifest, stores: "1001" }, { ...manifest, extra: 1 }, { ...manifest, periodStart: "2026-02-01" }]) {
+    for (const v of [null, [], { ...manifest, pulledAt: "yesterday" }, { ...manifest, periodStart: "x" }, { ...manifest, stores: "1001" }, { ...manifest, stores: [{ dm: "x" }] }, { ...manifest, periodStart: "2026-02-01" }]) {
       const r = validateManifest(v);
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.message).toMatch(/^manifest\.json is not valid/);
     }
+  });
+});
+
+describe("D6: tolerant manifest and additive totalDollars", () => {
+  it("ignores unknown keys, takes only stores[].store, and normalizes a pulledAt offset to Z", () => {
+    const r = validateManifest({
+      ...manifest,
+      pulledAt: "2026-01-19T06:02:00-06:00",
+      periodLabel: "Synthetic label",
+      orderDateRange: ["2026-01-05", "2026-01-19"],
+      stores: [{ store: "01001", dm: "Synthetic DM", orders: 3 }, "1002", { store: 1003 }],
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data).toEqual({ pulledAt: "2026-01-19T12:02:00Z", periodStart: "2026-01-05", periodEnd: "2026-01-19", stores: ["01001", "1002", "1003"] });
+    expect(JSON.stringify(buildSccBundle(input({ manifest: r.data })))).not.toContain("Synthetic DM");
+  });
+
+  it("accepts totalDollars (number or null), rejects other types, and stays valid without it", () => {
+    const base = buildSccBundle(input());
+    expect(base.orders[0]).not.toHaveProperty("totalDollars");
+    expect(validateSccBundle(JSON.parse(JSON.stringify(base))).ok).toBe(true);
+    const withTotal = JSON.parse(JSON.stringify(base));
+    withTotal.orders[0].totalDollars = 120.75;
+    withTotal.orders[1].totalDollars = null;
+    const ok = validateSccBundle(withTotal);
+    expect(ok.ok && ok.data.orders.map((o) => o.totalDollars)).toEqual([120.75, null]);
+    withTotal.orders[0].totalDollars = "120.75";
+    const bad = validateSccBundle(withTotal);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.message).toContain("orders[0].totalDollars must be a plain number");
+  });
+
+  it("keeps orders without an invoice apart by sales order", () => {
+    const blank = (so: string): OrderRow => ({ ...order("", "1003"), salesOrder: so });
+    expect(buildSccBundle(input({ orders: [blank("SO7"), blank("SO8"), blank("SO7")] })).orders).toHaveLength(2);
   });
 });

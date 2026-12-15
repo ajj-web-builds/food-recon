@@ -61,6 +61,8 @@ export interface OrderRow {
   salesOrder: string;
   stockShortage: string;
   scc: string;
+  /** Total $ from my_orders_totals.json (SCC bundle only; the My Orders export has no total). Absent or null when unknown. */
+  totalDollars?: number | null;
 }
 
 export interface InvoicePdf {
