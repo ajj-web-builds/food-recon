@@ -123,7 +123,7 @@ export interface SessionData {
 
 export interface ReviewProgress {
   /** key = stable result key; value = reviewed flag + optional note */
-  reviews: Record<string, { reviewed: boolean; note?: string }>;
+  reviews: Record<string, { reviewed: boolean; resolved?: boolean; note?: string }>;
   storeDone: Record<string, boolean>;
 }
 
