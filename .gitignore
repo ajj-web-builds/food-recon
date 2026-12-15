@@ -47,3 +47,11 @@ next-env.d.ts
 /playwright-report/
 /test-results/
 /.lighthouseci/
+
+# privacy: real exports are confidential. Only synthetic files in tests/fixtures may be committed.
+/samples/
+/private/
+*.xlsx
+*.pdf
+!/tests/fixtures/**/*.xlsx
+!/tests/fixtures/**/*.pdf

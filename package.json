@@ -8,13 +8,16 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "fixtures": "tsx tests/fixtures/build-fixtures.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "lighthouse": "lhci autorun",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
+    "exceljs": "^4.4.0",
     "next": "16.5.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -27,11 +30,18 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "fake-indexeddb": "^6.2.9",
+    "pdf-lib": "^1.17.1",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5",
     "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=20.9"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5",
+    "uuid": "^14.0.3"
   }
 }

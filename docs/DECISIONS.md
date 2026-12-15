@@ -2,6 +2,17 @@
 
 ADR style. Add newest at the top. Every new dependency needs an entry.
 
+## ADR-0004: Browser-only now, storage interface for future online upgrade
+- **Date:** 2026-12-15
+- **Status:** Accepted
+- **Context:** Worksheets and SCC exports are confidential business data, and the repo is public. The DM needs results without any server holding the files.
+- **Decision:** All parsing (exceljs, pdfjs-dist) and checks run in the browser; files never leave the device and nothing is sent over the network. Parsers and checks are pure modules (`lib/parse`, `lib/checks`) that take parsed data only. All saving and loading goes through one async, Promise-based module, `lib/storage` (`saveSession`, `loadSession`, `listSessions`, `deleteSession`), with IndexedDB by default and a localStorage fallback; a unit test fails if any other file touches IndexedDB or localStorage. Sessions hold parsed data, not raw files. SCC files enter only through the `SourceProvider` interface (`lib/sources`), chosen in `lib/sources/config.ts`; the first implementation is `ManualUploadSourceProvider`.
+- **Future:** SCC data will later come from an auto-fetched source behind `SourceProvider` (planned: private Google Drive folder via Google sign-in, with auth); not built now; worksheets remain manual. A remote provider means data leaves the browser, so it needs its own explicit privacy decision/ADR first. The online version with logins swaps the `lib/storage` backend and adds a remote `SourceProvider`; parsers and checks are unchanged.
+- **Dependencies added (AGENTS.md rule 12):** `exceljs` (maintained, passes `npm audit`; reads .xlsx in the browser), `pdfjs-dist` (PDF text extraction, worker bundled and served from our origin), dev only: `pdf-lib` (build synthetic PDF fixtures), `tsx` (run the fixture script), `fake-indexeddb` (test IndexedDB storage in Node).
+- **Overrides:** `package.json` overrides `unzipper` (^0.12.5, Zip Slip, high) and `uuid` (^14.0.3) because exceljs 4.4.0 pulls vulnerable versions; exceljs only uses jszip for reading in the browser. Remaining moderate `glob`/`archiver` advisories (exceljs write-path dependencies) are below the CI gate (`--audit-level=high`); revisit when exceljs releases a fix.
+- **Rejected:** npm `xlsx` 0.18.x. It has known vulnerabilities (prototype pollution and ReDoS) and no fixed release on npm, so it would fail `npm audit` in CI.
+- **Consequences:** No server-side processing; heavy libraries are dynamically imported only when files are dropped.
+
 ## ADR-0003: Give the Claude workflow write permissions
 - **Date:** 2026-12-14
 - **Status:** Accepted
