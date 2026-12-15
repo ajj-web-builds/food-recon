@@ -127,7 +127,7 @@ export function DrivePanel(p: DrivePanelProps) {
           {p.error && (
             <div role="alert" className="mt-2 border-2 border-red-800 bg-red-50 p-3 text-base font-bold text-red-800">
               <p>{p.error}</p>
-              <button type="button" className={`${btnPlain} mt-2`} onClick={p.signedIn ? p.onRefresh : p.onSignIn}>
+              <button type="button" className={`${btnPlain} mt-2`} onClick={p.signedIn ? p.onRefresh : p.onSignIn} disabled={p.busy}>
                 Retry
               </button>
             </div>

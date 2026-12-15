@@ -110,8 +110,10 @@ describe("I6-AC-10 / AC-22: Drive provider loading", () => {
     const list = new URL(s.calls[0].url);
     expect(list.pathname).toBe("/drive/v3/files");
     expect(list.searchParams.get("orderBy")).toBe("modifiedTime desc");
-    expect(list.searchParams.get("q")).toBe(`'${FOLDER}' in parents and name contains 'scc-' and trashed = false`);
-    expect(s.calls[1].url).toBe("https://www.googleapis.com/drive/v3/files/file-newest-0001?alt=media");
+    expect(list.searchParams.get("q")).toBe(`'${FOLDER}' in parents and name contains 'scc' and trashed = false`);
+    expect(list.searchParams.get("supportsAllDrives")).toBe("true");
+    expect(list.searchParams.get("includeItemsFromAllDrives")).toBe("true");
+    expect(s.calls[1].url).toBe("https://www.googleapis.com/drive/v3/files/file-newest-0001?alt=media&supportsAllDrives=true");
     expect(s.p.bundle).toEqual(BUNDLE);
     const files = await s.p.listFiles();
     expect(files.map((f) => f.name)).toEqual(["scc-2026-01-19.json"]);
@@ -136,7 +138,50 @@ describe("I6-AC-10 / AC-22: Drive provider loading", () => {
     await s.p.signIn();
     const afterSignIn = l.mock.calls.length;
     await s.p.refresh();
-    expect(l.mock.calls.length).toBe(afterSignIn + 1);
+    expect(l.mock.calls.length).toBeGreaterThan(afterSignIn);
+  });
+
+  it("D3: signing out while the download is pending leaves the bundle null", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const f = fakeFetch(() => ({ json: { files: [file("file-newest-0001", "scc-2026-01-19.json", "2026-01-19T12:05:00Z")] } }));
+    const g = fakeGis();
+    const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("alt=media")) await gate;
+      return f.impl(input, init);
+    }) as typeof fetch;
+    const media = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("alt=media") ? (await gate, new Response(BUNDLE_BYTES.slice().buffer)) : slow(input, init)) as typeof fetch;
+    const p = new DriveSourceProvider({ gis: g.gis, getFolderId: async () => FOLDER, fetchImpl: media });
+    await p.signIn();
+    const pending = p.refresh();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(p.isRefreshing).toBe(true);
+    await p.signOut();
+    release();
+    await pending;
+    expect(p.bundle).toBeNull();
+    expect(await p.listFiles()).toEqual([]);
+    expect(p.isRefreshing).toBe(false);
+  });
+
+  it("D4: follows nextPageToken past non-bundle files, and stops after 10 pages", async () => {
+    const s = setup((url) => {
+      if (url.includes("alt=media")) return { bytes: BUNDLE_BYTES };
+      const tok = new URL(url).searchParams.get("pageToken");
+      if (!tok) return { json: { files: [file("file-xlsx-00001", "scc-2026-01-20.xlsx", "2026-01-20T00:00:00Z")], nextPageToken: "p2" } };
+      return { json: { files: [file("file-newest-0001", "scc-2026-01-19.json", "2026-01-19T12:05:00Z")] } };
+    });
+    await s.p.signIn();
+    await s.p.refresh();
+    expect(s.calls.length).toBe(3);
+    expect(new URL(s.calls[1].url).searchParams.get("pageToken")).toBe("p2");
+    expect(s.calls[2].url).toContain("file-newest-0001");
+
+    const endless = setup(() => ({ json: { files: [file("file-xlsx-00001", "scc-x.xlsx", "2026-01-20T00:00:00Z")], nextPageToken: "more" } }));
+    await endless.p.signIn();
+    expect(await code(endless.p.refresh())).toBe("EMPTY_FOLDER");
+    expect(endless.calls.length).toBe(10);
   });
 
   it("validation failure: plain reason, nothing loaded, previous data kept", async () => {

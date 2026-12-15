@@ -96,7 +96,7 @@ export function ReconApp() {
   const hasManualScc = useMemo(() => entries.some((e) => e.origin !== "worksheets" && e.parsed.kind !== "worksheet"), [entries]);
 
   const driveLoad = async (signIn: boolean) => {
-    if (!drive) return;
+    if (!drive || drive.isRefreshing) return;
     setDriveBusy(true);
     setDriveError("");
     try {

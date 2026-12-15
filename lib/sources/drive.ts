@@ -6,6 +6,7 @@ import type { SourceFileDescriptor, SourceProvider } from "./types";
 
 export const DRIVE_API = "https://www.googleapis.com/";
 export const MAX_BUNDLE_BYTES = 25 * 1024 * 1024;
+const MAX_LIST_PAGES = 10;
 /** Treat a token as expired a little early so a request never starts with one about to lapse. */
 const EXPIRY_SKEW_MS = 30_000;
 
@@ -84,6 +85,9 @@ export class DriveSourceProvider implements SourceProvider {
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private token: string | null = null;
+  /** Bumped by sign out and by a 401 token drop; a refresh started under an older value discards its result. */
+  private authEpoch = 0;
+  private refreshing = 0;
   private expiresAt = 0;
   private current: { bundle: SccBundle; desc: SourceFileDescriptor; bytes: Uint8Array } | null = null;
   private listeners = new Set<() => void>();
@@ -124,6 +128,7 @@ export class DriveSourceProvider implements SourceProvider {
   /** Revoke with Google, then clear the token and the loaded bundle even if revoking fails. */
   async signOut(): Promise<void> {
     const t = this.token;
+    this.authEpoch++;
     this.token = null;
     this.expiresAt = 0;
     this.current = null;
@@ -145,6 +150,23 @@ export class DriveSourceProvider implements SourceProvider {
 
   /** Find, download and validate the newest bundle. Throws DriveError; on failure the previous bundle stays. */
   async refresh(): Promise<void> {
+    const epoch = this.authEpoch;
+    this.refreshing++;
+    this.emit();
+    try {
+      await this.doRefresh(epoch);
+    } finally {
+      this.refreshing--;
+      this.emit();
+    }
+  }
+
+  /** True while a refresh is running (the UI disables Refresh then). */
+  get isRefreshing(): boolean {
+    return this.refreshing > 0;
+  }
+
+  private async doRefresh(epoch: number): Promise<void> {
     const token = this.liveToken();
     const folder = await this.getFolderId();
     if (!folder) throw fail("NO_FOLDER");
@@ -153,12 +175,13 @@ export class DriveSourceProvider implements SourceProvider {
     const buf = await this.download(token, file.id);
     if (buf.byteLength > MAX_BUNDLE_BYTES) throw fail("TOO_LARGE");
     const bundle = this.parse(buf);
+    // Signed out (or the token was dropped) while this was running: publish nothing.
+    if (epoch !== this.authEpoch) return;
     this.current = {
       bundle,
       bytes: buf,
       desc: { id: file.id, name: file.name, typeHint: "unknown", modifiedAt: file.modifiedTime, size: buf.byteLength },
     };
-    this.emit();
   }
 
   onChange(listener: () => void): () => void {
@@ -191,6 +214,7 @@ export class DriveSourceProvider implements SourceProvider {
     }
     if (res.ok) return res;
     if (res.status === 401) {
+      this.authEpoch++;
       this.token = null;
       this.expiresAt = 0;
       throw fail("UNAUTHORIZED");
@@ -202,33 +226,46 @@ export class DriveSourceProvider implements SourceProvider {
 
   private async newestFile(token: string, folder: string): Promise<DriveFile> {
     // The folder ID was validated as a plain Drive ID, so it is safe inside the query.
-    const q = `'${folder}' in parents and name contains 'scc-' and trashed = false`;
-    const params = new URLSearchParams({
-      q,
-      orderBy: "modifiedTime desc",
-      pageSize: "20",
-      fields: "files(id,name,mimeType,modifiedTime,size)",
-    });
-    const res = await this.get(`${DRIVE_API}drive/v3/files?${params.toString()}`, token);
-    let body: unknown;
-    try {
-      body = await res.json();
-    } catch {
-      throw fail("HTTP_ERROR");
+    // "name contains" is a word-prefix match, so it is kept loose ('scc') and the strict name filter runs in code.
+    const q = `'${folder}' in parents and name contains 'scc' and trashed = false`;
+    let pageToken: string | undefined;
+    for (let page = 0; page < MAX_LIST_PAGES; page++) {
+      const params = new URLSearchParams({
+        q,
+        orderBy: "modifiedTime desc",
+        pageSize: "20",
+        fields: "nextPageToken,files(id,name,mimeType,modifiedTime,size)",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const res = await this.get(`${DRIVE_API}drive/v3/files?${params.toString()}`, token);
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch {
+        throw fail("HTTP_ERROR");
+      }
+      const list = (body as { files?: unknown })?.files;
+      const files = (Array.isArray(list) ? list : []).filter(
+        (f): f is DriveFile =>
+          typeof f === "object" && f !== null && typeof (f as DriveFile).id === "string" && typeof (f as DriveFile).name === "string" && typeof (f as DriveFile).modifiedTime === "string",
+      );
+      // Pages arrive newest first, so the first page with a valid bundle holds the newest one.
+      const best = files.filter(isBundleName).sort((a, b) => (a.modifiedTime < b.modifiedTime ? 1 : a.modifiedTime > b.modifiedTime ? -1 : 0))[0];
+      if (best) {
+        if (!isDriveId(best.id)) throw fail("HTTP_ERROR");
+        return best;
+      }
+      const next = (body as { nextPageToken?: unknown })?.nextPageToken;
+      if (typeof next !== "string" || !next) break;
+      pageToken = next;
     }
-    const list = (body as { files?: unknown })?.files;
-    const files = (Array.isArray(list) ? list : []).filter(
-      (f): f is DriveFile =>
-        typeof f === "object" && f !== null && typeof (f as DriveFile).id === "string" && typeof (f as DriveFile).name === "string" && typeof (f as DriveFile).modifiedTime === "string",
-    );
-    const best = files.filter(isBundleName).sort((a, b) => (a.modifiedTime < b.modifiedTime ? 1 : a.modifiedTime > b.modifiedTime ? -1 : 0))[0];
-    if (!best) throw fail("EMPTY_FOLDER");
-    if (!isDriveId(best.id)) throw fail("HTTP_ERROR");
-    return best;
+    throw fail("EMPTY_FOLDER");
   }
 
   private async download(token: string, fileId: string): Promise<Uint8Array> {
-    const res = await this.get(`${DRIVE_API}drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, token);
+    const res = await this.get(`${DRIVE_API}drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, token);
     const len = Number(res.headers.get("content-length"));
     if (Number.isFinite(len) && len > MAX_BUNDLE_BYTES) throw fail("TOO_LARGE");
     try {
