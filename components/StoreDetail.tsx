@@ -71,19 +71,19 @@ function ResultRow({
       </button>
       {actionable && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t-2 border-black bg-neutral-100 px-3 py-1">
-          <label className="flex min-h-11 items-center gap-2 text-base font-bold">
+          <label className="flex min-h-11 min-w-11 cursor-pointer items-center gap-2 pr-2 text-base font-bold">
             <input
               type="checkbox"
-              className="h-6 w-6"
+              className="h-6 w-6 shrink-0"
               checked={!!rv?.reviewed}
               onChange={(e) => onReview(r.key, { reviewed: e.target.checked })}
             />
             Reviewed
           </label>
-          <label className="flex min-h-11 items-center gap-2 text-base font-bold">
+          <label className="flex min-h-11 min-w-11 cursor-pointer items-center gap-2 pr-2 text-base font-bold">
             <input
               type="checkbox"
-              className="h-6 w-6"
+              className="h-6 w-6 shrink-0"
               checked={!!rv?.resolved}
               onChange={(e) => onReview(r.key, { resolved: e.target.checked })}
             />
@@ -159,9 +159,10 @@ interface Props {
   onDone: (id: string, done: boolean) => void;
   onSelect: (index: number) => void;
   onBack: () => void;
+  onExportCsv: () => void;
 }
 
-export function StoreDetail({ groups, index, progress, onReview, onDone, onSelect, onBack }: Props) {
+export function StoreDetail({ groups, index, progress, onReview, onDone, onSelect, onBack, onExportCsv }: Props) {
   const group = groups[index];
   const [filters, setFilters] = useState<Filters>(defaultFilters);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
@@ -192,9 +193,9 @@ export function StoreDetail({ groups, index, progress, onReview, onDone, onSelec
         <span aria-hidden="true">←</span> All stores
       </button>
 
-      <div className="mt-3 border-2 border-black bg-white p-4 text-black">
+      <div className="mt-3 border-2 border-black bg-white p-3 text-black">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 ref={heading} tabIndex={-1} className="text-3xl font-extrabold">
+          <h2 ref={heading} tabIndex={-1} className="text-2xl font-extrabold md:text-3xl">
             Store {group.store}
           </h2>
           <GroupStatusBadge status={status} />
@@ -204,18 +205,23 @@ export function StoreDetail({ groups, index, progress, onReview, onDone, onSelec
           {plural(group.flags, "flag")}, {group.needsReview} to review, {group.matched} matched, {group.handled} of {group.actionable}{" "}
           handled
         </p>
-        <label className="mt-2 flex min-h-11 items-center gap-2 text-base font-bold">
-          <input
-            type="checkbox"
-            className="h-6 w-6"
-            checked={!!progress.storeDone[group.id]}
-            onChange={(e) => onDone(group.id, e.target.checked)}
-          />
-          Done with this store
-        </label>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <label className="flex min-h-11 min-w-11 cursor-pointer items-center gap-2 pr-2 text-base font-bold">
+            <input
+              type="checkbox"
+              className="h-6 w-6 shrink-0"
+              checked={!!progress.storeDone[group.id]}
+              onChange={(e) => onDone(group.id, e.target.checked)}
+            />
+            Done with this store
+          </label>
+          <button type="button" className={btnPlain} onClick={onExportCsv}>
+            Export this store (CSV)
+          </button>
+        </div>
       </div>
 
-      <div className="mt-3 border-2 border-black bg-white p-4 text-black">
+      <div className="mt-3 border-2 border-black bg-white p-3 text-black">
         <label htmlFor="store-switch" className="block text-base font-bold">
           Switch store
         </label>
@@ -227,15 +233,15 @@ export function StoreDetail({ groups, index, progress, onReview, onDone, onSelec
         >
           {groups.map((g) => (
             <option key={g.id} value={g.id}>
-              {`${g.store} · ${fmtDate(g.periodStart)} · ${groupStatus(g, progress)} · ${plural(g.flags, "flag")}`}
+              {`${g.store}${groups.filter((o) => o.store === g.store).length > 1 ? ` (${fmtDate(g.periodStart)})` : ""} · ${groupStatus(g, progress)} · ${plural(g.flags, "flag")}`}
             </option>
           ))}
         </select>
         <p className="mt-1 text-sm">Shortcuts: [ for the previous store, ] for the next store.</p>
       </div>
 
-      <details className="mt-3 border-2 border-black bg-white p-4 text-black" open>
-        <summary className="cursor-pointer text-lg font-extrabold">Worksheet summary</summary>
+      <details className="mt-3 border-2 border-black bg-white p-3 text-black">
+        <summary className="min-h-11 cursor-pointer text-lg font-extrabold leading-[2.75rem]">Worksheet summary</summary>
         <dl className="mt-2 grid grid-cols-1 gap-x-8 gap-y-1 text-base sm:grid-cols-2 xl:grid-cols-3">
           {SUMMARY_LABELS.map(([k, label]) => (
             <div key={k} className="flex justify-between gap-2 border-b border-neutral-400 py-1">
@@ -246,7 +252,7 @@ export function StoreDetail({ groups, index, progress, onReview, onDone, onSelec
         </dl>
       </details>
 
-      <form className="mt-3 grid gap-3 border-2 border-black bg-white p-4 text-black md:grid-cols-4" onSubmit={(e) => e.preventDefault()} role="search">
+      <form className="mt-3 grid items-end gap-2 border-2 border-black bg-white p-3 text-black md:grid-cols-6" onSubmit={(e) => e.preventDefault()} role="search">
         <div className="md:col-span-2">
           <label htmlFor="q" className="block text-base font-bold">
             Search results
@@ -294,10 +300,10 @@ export function StoreDetail({ groups, index, progress, onReview, onDone, onSelec
             ))}
           </select>
         </div>
-        <label className="flex min-h-11 items-center gap-2 text-base font-bold md:col-span-4">
+        <label className="flex min-h-11 min-w-11 cursor-pointer items-center gap-2 text-base font-bold md:col-span-2">
           <input
             type="checkbox"
-            className="h-6 w-6"
+            className="h-6 w-6 shrink-0"
             checked={filters.hideHandled}
             onChange={(e) => set({ hideHandled: e.target.checked })}
           />

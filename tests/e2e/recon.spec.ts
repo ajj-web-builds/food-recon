@@ -104,7 +104,7 @@ for (const width of [390, 1280]) {
       await page.getByRole("searchbox").fill("");
       await page.getByRole("button", { name: /All stores/ }).click();
 
-      const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export flags (CSV)" }).click()]);
+      const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export all stores (CSV)" }).click()]);
       const csv = readFileSync((await dl.path())!, "utf8");
       for (const code of ["NOT_IN_SCC", "DATE_DIFFERS", "CREDIT_AMOUNT_DIFFERS", "TRANSFER_WRONG_SIGN", "BEV_MISSING"]) expect(csv).toContain(code);
       expect(csv).not.toContain("MATCHED");

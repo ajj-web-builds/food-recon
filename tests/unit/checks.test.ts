@@ -135,6 +135,7 @@ describe("AC-7: food invoice check", () => {
     expect(rs[0].reason).toContain("2026-01-17");
     expect(rs[0].reason).toContain("2026-01-16");
     expect(rs[0].reason).toContain("1 day apart");
+    expect(rs[0].sourceAmount).toBe(410); // PDF Food SUBTOTAL shown when a PDF is loaded
   });
 
   it("uses the order date when no PDF is loaded", () => {

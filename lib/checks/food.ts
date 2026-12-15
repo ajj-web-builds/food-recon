@@ -84,6 +84,7 @@ export function checkFood(ws: Worksheet, data: SessionData): CheckResult[] {
       const days = dateBad.date ? daysBetween(dateBad.date, scc.date) : null;
       out.push(result(ws, T, src, {
         status: "Flag", code: "DATE_DIFFERS", invoice, date: dateBad.date, worksheetAmount: total,
+        sourceAmount: scc.pdf?.foodSubtotal ?? null,
         reason: `Worksheet date ${dateBad.date ?? "(none)"} differs from SCC date ${scc.date}` +
           (days === null ? "." : ` (${days} day${days === 1 ? "" : "s"} apart).`),
         details: [`Worksheet date: ${dateBad.date ?? "(none)"}`, `SCC date: ${scc.date}`],

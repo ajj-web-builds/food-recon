@@ -61,7 +61,6 @@ export function ReconApp() {
   // Count of upload batches still being read, so "Reading files…" stays up until all of them finish.
   const [pending, setPending] = useState(0);
   const busy = pending > 0;
-  const [announce, setAnnounce] = useState("");
   const [notice, setNotice] = useState("");
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
 
@@ -101,6 +100,12 @@ export function ReconApp() {
   const groups = useMemo(() => buildGroups(data, checked.results, progress), [data, checked.results, progress]);
   const totals = useMemo(() => overall(groups, progress), [groups, progress]);
   const index = selected === null ? -1 : groups.findIndex((g) => g.id === selected);
+  // Polite live region text: "Reading files…" while parsing, then the new flag count when the results change.
+  const announce = busy
+    ? "Reading files…"
+    : totals.checks > 0
+      ? `Files loaded. Checks updated: ${totals.flags} ${totals.flags === 1 ? "flag" : "flags"}`
+      : "";
 
   const refreshSessions = useCallback(async () => {
     try {
@@ -322,6 +327,9 @@ export function ReconApp() {
           </div>
         </header>
         <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 text-black">
+          <p aria-live="polite" aria-atomic="true" className="sr-only">
+            {announce}
+          </p>
           <p role="status" className={notice ? "border-2 border-black bg-yellow-200 p-3 text-base font-bold" : "sr-only"}>
             {notice}
           </p>
@@ -340,6 +348,7 @@ export function ReconApp() {
               onDone={onDone}
               onSelect={(i) => setSelected(groups[i]?.id ?? null)}
               onBack={() => setSelected(null)}
+              onExportCsv={() => download(`flags-${groups[index].store}.csv`, "text/csv;charset=utf-8", flagsToCsv(checked.results, progress, groups[index].id))}
             />
           ) : (
             <>

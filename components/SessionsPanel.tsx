@@ -34,7 +34,7 @@ export function SessionsPanel(p: Props) {
 
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Export">
         <button type="button" className={btn} disabled={!p.hasData} onClick={p.onExportCsv}>
-          Export flags (CSV)
+          Export all stores (CSV)
         </button>
         <button type="button" className={btnPlain} disabled={!p.hasData} onClick={p.onPrint}>
           Print view
