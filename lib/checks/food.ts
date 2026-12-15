@@ -14,7 +14,7 @@ interface SccInvoice {
 }
 
 /** SCC invoices (Complete orders) for one store. Date is the PDF's invoice date if a PDF is loaded, else the order date. */
-function sccInvoices(store: string, data: SessionData) {
+export function sccInvoices(store: string, data: SessionData) {
   const complete = new Map<string, SccInvoice>();
   const other = new Map<string, OrderRow>();
   for (const o of data.orders) {
