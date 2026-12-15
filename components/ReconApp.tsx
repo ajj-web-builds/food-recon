@@ -56,7 +56,10 @@ export function ReconApp() {
   const [progress, setProgress] = useState<ReviewProgress>(emptyProgress);
   const [selected, setSelected] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // Count of upload batches still being read, so "Reading files…" stays up until all of them finish.
+  const [pending, setPending] = useState(0);
+  const busy = pending > 0;
+  const [announce, setAnnounce] = useState("");
   const [notice, setNotice] = useState("");
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
 
@@ -162,54 +165,73 @@ export function ReconApp() {
 
   const onWorksheetFiles = async (files: File[]) => {
     if (!files.length) return;
-    setBusy(true);
+    setPending((n) => n + 1);
+    const added: FileEntry[] = [];
     try {
       const { parseFile } = await import("@/lib/parse/detect"); // pdfjs and exceljs load only now
-      const added: FileEntry[] = [];
       for (const f of files) {
         const id = `ws-${Date.now()}-${added.length}-${f.name}`;
         if (f.size > MAX_FILE_BYTES) {
           added.push({ id, name: f.name, size: f.size, origin: "worksheets", parsed: { kind: "error", message: "This file is too large (25 MB limit)." } });
           continue;
         }
-        let parsed = await parseFile(await f.arrayBuffer());
-        if (parsed.kind !== "worksheet" && parsed.kind !== "error" && parsed.kind !== "unknown") {
-          parsed = { kind: "error", message: "This is an SCC file, not a worksheet. Drop it in the SCC data panel." };
+        try {
+          let parsed = await parseFile(await f.arrayBuffer());
+          if (parsed.kind !== "worksheet" && parsed.kind !== "error" && parsed.kind !== "unknown") {
+            parsed = { kind: "error", message: "This is an SCC file, not a worksheet. Drop it in the SCC data panel." };
+          }
+          added.push({ id, name: f.name, size: f.size, origin: "worksheets", parsed });
+        } catch {
+          added.push({ id, name: f.name, size: f.size, origin: "worksheets", parsed: { kind: "error", message: "This file could not be read." } });
         }
-        added.push({ id, name: f.name, size: f.size, origin: "worksheets", parsed });
       }
-      addEntries(added);
+    } catch {
+      for (const [i, f] of files.entries()) {
+        if (!added.some((a) => a.name === f.name)) {
+          added.push({ id: `ws-err-${Date.now()}-${i}`, name: f.name, size: f.size, origin: "worksheets", parsed: { kind: "error", message: "This file could not be read." } });
+        }
+      }
     } finally {
-      setBusy(false);
+      addEntries(added);
+      setPending((n) => n - 1);
     }
   };
 
   const onSccFiles = async (files: File[]) => {
     if (!files.length) return;
-    setBusy(true);
+    setPending((n) => n + 1);
+    const tooBig = files.filter((f) => f.size > MAX_FILE_BYTES);
+    const added: FileEntry[] = tooBig.map((f, i) => ({
+      id: `big-${Date.now()}-${i}`,
+      name: f.name,
+      size: f.size,
+      origin: "scc",
+      parsed: { kind: "error", message: "This file is too large (25 MB limit)." },
+    }));
     try {
       const { parseFile } = await import("@/lib/parse/detect");
-      const ok = files.filter((f) => f.size <= MAX_FILE_BYTES);
-      const tooBig = files.filter((f) => f.size > MAX_FILE_BYTES);
-      const descs = await provider.addFiles(ok);
-      const added: FileEntry[] = tooBig.map((f, i) => ({
-        id: `big-${Date.now()}-${i}`,
-        name: f.name,
-        size: f.size,
-        origin: "scc",
-        parsed: { kind: "error", message: "This file is too large (25 MB limit)." },
-      }));
+      const descs = await provider.addFiles(files.filter((f) => f.size <= MAX_FILE_BYTES));
       for (const d of descs) {
-        let parsed = await parseFile(await provider.getFile(d.id));
-        if (parsed.kind === "worksheet") {
-          provider.removeFile(d.id);
-          parsed = { kind: "error", message: "This is a worksheet. Drop it in the Worksheets panel." };
+        try {
+          let parsed = await parseFile(await provider.getFile(d.id));
+          if (parsed.kind === "worksheet") {
+            provider.removeFile(d.id);
+            parsed = { kind: "error", message: "This is a worksheet. Drop it in the Worksheets panel." };
+          }
+          added.push({ id: d.id, name: d.name, size: d.size, origin: "scc", parsed });
+        } catch {
+          added.push({ id: d.id, name: d.name, size: d.size, origin: "scc", parsed: { kind: "error", message: "This file could not be read." } });
         }
-        added.push({ id: d.id, name: d.name, size: d.size, origin: "scc", parsed });
       }
-      addEntries(added);
+    } catch {
+      if (!added.length) {
+        files.forEach((f, i) =>
+          added.push({ id: `scc-err-${Date.now()}-${i}`, name: f.name, size: f.size, origin: "scc", parsed: { kind: "error", message: "This file could not be read." } }),
+        );
+      }
     } finally {
-      setBusy(false);
+      addEntries(added);
+      setPending((n) => n - 1);
     }
   };
 

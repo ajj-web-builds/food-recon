@@ -23,6 +23,8 @@ async function uploadAll(page: Page) {
   await page.goto("/");
   await page.getByRole("region", { name: "Worksheets" }).locator('input[type="file"]').setInputFiles(WORKSHEETS);
   await page.getByRole("region", { name: "SCC data" }).locator('input[type="file"]').setInputFiles(SCC);
+  // Wait for every SCC file to be read, or the first results would have no SCC data.
+  await expect(page.getByRole("region", { name: "SCC data" }).getByRole("listitem")).toHaveCount(10, { timeout: 60_000 });
   await expect(page.getByRole("button", { name: /Store 1001/ })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("button", { name: /Store 1002/ })).toBeVisible();
   await expect(page.getByText("Reading files…")).toHaveCount(0, { timeout: 60_000 });
