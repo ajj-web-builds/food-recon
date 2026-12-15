@@ -55,3 +55,7 @@ next-env.d.ts
 *.pdf
 !/tests/fixtures/**/*.xlsx
 !/tests/fixtures/**/*.pdf
+
+# SCC bundles and raw hub exports are real data: never commit them (synthetic ones live in tests/fixtures)
+/scc-*.json
+/raw/

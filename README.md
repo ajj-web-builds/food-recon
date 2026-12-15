@@ -34,6 +34,23 @@ A browser-only tool for a district manager to reconcile store Food Worksheets ag
 - This repo is public. Use only synthetic data (stores 1001-1003, invoices like MN0000101) in code, tests, docs and screenshots. `.gitignore` blocks `*.xlsx` and `*.pdf` outside `tests/fixtures/`, `/samples/` and `/private/`.
 - Regenerate synthetic fixtures with `npm run fixtures`.
 
+**SCC bundle CLI**
+
+Builds one bundle JSON from a folder of raw SCC exports (the contract for the future Drive source):
+
+```
+npm run scc:bundle -- <rawDir> <out.json>
+```
+
+```
+<rawDir>/manifest.json        { "pulledAt": ISO, "periodStart": "YYYY-MM-DD", "periodEnd": "YYYY-MM-DD", "stores": ["1001"] }  (stores optional)
+<rawDir>/<anything>.xlsx      My Orders export and Credit Request list (type detected from content)
+<rawDir>/invoices/*.pdf       invoice PDFs
+<rawDir>/credit-items/*.xlsx  one Credit Request Items export per credit request
+```
+
+It reuses the app's parsers, validates the bundle, writes compact JSON, and prints counts and file names only. Exit code is non-zero with a plain-English message on any problem. Raw folders and `scc-*.json` files are real data and are git-ignored. Full schema: [docs/SCC-BUNDLE.md](docs/SCC-BUNDLE.md).
+
 ## How work flows
 Nori (PM/QA) writes the spec and opens a Build order issue. Claude Code (@claude) or Codex builds it in a pull request. CI must pass, Nori reviews against docs/ACCEPTANCE.md, Anthony approves go-live. See AGENTS.md, docs/RUNBOOK.md and CHANGELOG.md.
 

@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+- SCC bundle (issue #6, phase A): `lib/scc/bundle.ts` with `SccBundle`, `SCC_BUNDLE_VERSION`, a strict `validateSccBundle` and a deterministic `buildSccBundle`; the `npm run scc:bundle -- <rawDir> <out.json>` CLI that reuses the existing parsers; `docs/SCC-BUNDLE.md`; `.gitignore` guards for `/scc-*.json` and `/raw/`. Not yet used by the UI.
+
 ### Fixed
 - Claude workflow: gave the job token write access to contents, pull requests and issues so @claude can push its branch and open a PR; merging stays human-only.
 

@@ -27,6 +27,7 @@ export function itemsToLines(items: TextItem[]): string[] {
 export async function extractPdfLines(bytes: ArrayBuffer | Uint8Array): Promise<string[]> {
   // Dynamic import: pdfjs is heavy and only needed once a PDF is dropped.
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // In Node (the scc:bundle CLI, unit tests) there is no window: pdfjs runs its worker in-process and this block is skipped.
   if (typeof window !== "undefined" && !pdfjs.GlobalWorkerOptions.workerSrc) {
     // Worker is bundled and served from our own origin (no CDN).
     pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
