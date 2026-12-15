@@ -34,6 +34,13 @@ ADR style. Add newest at the top. Every new dependency needs an entry.
 - **Decision:** Next.js App Router, TypeScript strict, Tailwind, npm, Vitest, Playwright, Lighthouse CI.
 - **Consequences:** Add new dependencies only with a recorded reason.
 
+## ADR-0005: Checks engine result keys and transfer ownership
+- **Date:** 2026-12-15
+- **Status:** Accepted
+- **Context:** Checks must be pure and deterministic so the UI can attach review progress to results, and a transfer involves two stores but must be reported once.
+- **Decision:** `runChecks(data, options)` returns one flat list with stable keys (store, period, check type, code, invoice, date). A transfer pair is reported under the lower-numbered store. Bad store values (for example 1002.1) and self-transfers get their own flags; pairing still uses the integer part. Items-file to credit-list links can be overridden through `options.creditLinks`.
+- **Consequences:** No new dependencies. Phase 3 UI reads results only.
+
 ### Template for new entries
 ## ADR-NNNN: Title
 - **Date:**
