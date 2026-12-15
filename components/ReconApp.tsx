@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { runChecks } from "@/lib/checks";
+import { linkCreditItems, runChecks } from "@/lib/checks";
 import { MAX_IMPORT_BYTES, flagsToCsv, parseSessionJson, sessionToJson } from "@/lib/export";
 import {
   buildGroups,
@@ -22,7 +22,7 @@ import { Dashboard, SummaryStrip } from "./Dashboard";
 import { PrintView } from "./PrintView";
 import { SessionsPanel } from "./SessionsPanel";
 import { StoreDetail } from "./StoreDetail";
-import { UploadPanels } from "./UploadPanels";
+import { UploadPanels, type CreditLinkProps } from "./UploadPanels";
 
 const AUTOSAVE_ID = "autosave";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -60,14 +60,35 @@ export function ReconApp() {
   const [notice, setNotice] = useState("");
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
 
+  const [links, setLinks] = useState<Record<string, string>>({});
+
   const data = useMemo(() => dataFromEntries(entries), [entries]);
+  // Credit items files in the same order as data.creditItems, so a file's index lines up with creditLinks.
+  const creditFiles = useMemo(() => entries.filter((e) => e.parsed.kind === "credit-items"), [entries]);
+  const creditLinks = useMemo(() => {
+    const out: Record<number, string> = {};
+    creditFiles.forEach((e, i) => {
+      if (links[e.id]) out[i] = links[e.id];
+    });
+    return out;
+  }, [creditFiles, links]);
+  const creditProps: CreditLinkProps = useMemo(() => {
+    const auto = linkCreditItems(data.creditList, data.creditItems);
+    return {
+      creditList: data.creditList,
+      autoLinked: new Set(creditFiles.filter((_, i) => auto[i] !== null).map((e) => e.id)),
+      links,
+      onLink: (id, crNo) =>
+        setLinks((cur) => (crNo ? { ...cur, [id]: crNo } : Object.fromEntries(Object.entries(cur).filter(([k]) => k !== id)))),
+    };
+  }, [data, creditFiles, links]);
   const checked = useMemo(() => {
     try {
-      return { results: runChecks(data), error: "" };
+      return { results: runChecks(data, { creditLinks }), error: "" };
     } catch {
       return { results: [], error: "The checks could not run on this data. Remove the last file you added and try again." };
     }
-  }, [data]);
+  }, [data, creditLinks]);
   const groups = useMemo(() => buildGroups(data, checked.results, progress), [data, checked.results, progress]);
   const totals = useMemo(() => overall(groups, progress), [groups, progress]);
   const index = selected === null ? -1 : groups.findIndex((g) => g.id === selected);
@@ -290,7 +311,7 @@ export function ReconApp() {
             />
           ) : (
             <>
-              <UploadPanels entries={entries} busy={busy} onWorksheetFiles={onWorksheetFiles} onSccFiles={onSccFiles} onRemove={onRemove} />
+              <UploadPanels entries={entries} busy={busy} onWorksheetFiles={onWorksheetFiles} onSccFiles={onSccFiles} onRemove={onRemove} credit={creditProps} />
               <SummaryStrip o={totals} />
               <Dashboard groups={groups} progress={progress} onOpen={setSelected} />
               <SessionsPanel

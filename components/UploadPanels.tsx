@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { kindLabel, type FileEntry } from "@/lib/review";
+import type { CreditRequestRow } from "@/lib/types";
 import { panel } from "./ui";
 
 interface DropZoneProps {
@@ -12,9 +13,10 @@ interface DropZoneProps {
   busy: boolean;
   onFiles: (files: File[]) => void;
   onRemove: (id: string) => void;
+  credit?: CreditLinkProps;
 }
 
-function DropZone({ title, help, accept, entries, busy, onFiles, onRemove }: DropZoneProps) {
+function DropZone({ title, help, accept, entries, busy, onFiles, onRemove, credit }: DropZoneProps) {
   const id = useId();
   const [over, setOver] = useState(false);
   return (
@@ -57,7 +59,7 @@ function DropZone({ title, help, accept, entries, busy, onFiles, onRemove }: Dro
       {entries.length > 0 && (
         <ul className="mt-2 flex flex-col gap-2" aria-label={`${title} files`}>
           {entries.map((e) => (
-            <FileChip key={e.id} entry={e} onRemove={onRemove} />
+            <FileChip key={e.id} entry={e} onRemove={onRemove} credit={credit} />
           ))}
         </ul>
       )}
@@ -65,7 +67,44 @@ function DropZone({ title, help, accept, entries, busy, onFiles, onRemove }: Dro
   );
 }
 
-function FileChip({ entry, onRemove }: { entry: FileEntry; onRemove: (id: string) => void }) {
+export interface CreditLinkProps {
+  creditList: CreditRequestRow[];
+  /** Entry ids of credit items files that the automatic match could link to exactly one list row. */
+  autoLinked: Set<string>;
+  /** Manual choices: entry id -> CR No. */
+  links: Record<string, string>;
+  onLink: (entryId: string, crNo: string) => void;
+}
+
+function CreditLinkSelect({ entry, c }: { entry: FileEntry; c: CreditLinkProps }) {
+  const id = useId();
+  const manual = c.links[entry.id] ?? "";
+  // Only offered when auto-link is ambiguous or empty (or the user already chose manually, so they can change it).
+  if (entry.parsed.kind !== "credit-items" || (c.autoLinked.has(entry.id) && !manual)) return null;
+  return (
+    <div className="mt-2">
+      <label htmlFor={id} className="block text-sm font-bold">
+        Link to credit request
+      </label>
+      <select
+        id={id}
+        className="mt-1 min-h-11 w-full border-2 border-black bg-white px-2 text-base"
+        value={manual}
+        onChange={(e) => c.onLink(entry.id, e.target.value)}
+      >
+        <option value="">Automatic (no match yet)</option>
+        {c.creditList.map((r) => (
+          <option key={r.crNo} value={r.crNo}>
+            {r.crNo} · store {r.store} · {r.status}
+          </option>
+        ))}
+      </select>
+      {c.creditList.length === 0 && <p className="mt-1 text-sm">Upload the credit list to choose a request.</p>}
+    </div>
+  );
+}
+
+function FileChip({ entry, onRemove, credit }: { entry: FileEntry; onRemove: (id: string) => void; credit?: CreditLinkProps }) {
   const p = entry.parsed;
   const bad = p.kind === "error" || p.kind === "unknown";
   const warnings = "warnings" in p ? p.warnings : [];
@@ -90,6 +129,7 @@ function FileChip({ entry, onRemove }: { entry: FileEntry; onRemove: (id: string
           <span aria-hidden="true">✕</span>
         </button>
       </div>
+      {credit && <CreditLinkSelect entry={entry} c={credit} />}
       {bad && (
         <p className="mt-1 text-base font-semibold text-red-800" role="alert">
           Warning: {"message" in p ? p.message : "This file could not be read."}
@@ -112,9 +152,10 @@ interface Props {
   onWorksheetFiles: (files: File[]) => void;
   onSccFiles: (files: File[]) => void;
   onRemove: (id: string) => void;
+  credit?: CreditLinkProps;
 }
 
-export function UploadPanels({ entries, busy, onWorksheetFiles, onSccFiles, onRemove }: Props) {
+export function UploadPanels({ entries, busy, onWorksheetFiles, onSccFiles, onRemove, credit }: Props) {
   // Restored chips (from a saved session) are listed by what they are, not where they were dropped.
   const isWs = (e: FileEntry) => e.origin === "worksheets" || (e.origin === "restored" && e.parsed.kind === "worksheet");
   return (
@@ -133,6 +174,7 @@ export function UploadPanels({ entries, busy, onWorksheetFiles, onSccFiles, onRe
         help="My Orders, invoice PDFs, credit list and credit items (.xlsx, .pdf)."
         accept=".xlsx,.pdf"
         entries={entries.filter((e) => !isWs(e))}
+        credit={credit}
         busy={busy}
         onFiles={onSccFiles}
         onRemove={onRemove}
