@@ -198,6 +198,140 @@ for (const width of [390, 1280]) {
       await expect(page.getByLabel("Note (optional)").first()).toHaveValue("Called the SCC rep");
     });
 
+    // ---- Issue #7: two-pane store view (synthetic stores 1001-1003) ----
+    const leftPane = (page: Page, store = "1001") => page.getByRole("region", { name: `Store ${store} worksheet` });
+    const rightPane = (page: Page) => page.getByRole("region", { name: "Everything else for this store" });
+    const line = (pane: ReturnType<typeof leftPane>, text: RegExp) => pane.getByRole("button", { name: text }).first();
+    const itemOf = (btn: ReturnType<typeof line>) => btn.locator("xpath=..");
+    const openSide = async (page: Page, name: RegExp = /Store 1001/) => {
+      await page.getByRole("button", { name }).click();
+      await expect(leftPane(page, name.source.replace(/\D/g, ""))).toBeVisible();
+    };
+
+    test("I7-AC-1: Side by side is the default tab and By check still works", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      await expect(page.getByRole("tab", { name: "Side by side" })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tabpanel")).toBeVisible();
+      await page.getByRole("tab", { name: "By check" }).focus();
+      await page.keyboard.press("ArrowLeft");
+      await expect(page.getByRole("tab", { name: "Side by side" })).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("ArrowRight");
+      await expect(page.getByRole("tab", { name: "By check" })).toHaveAttribute("aria-selected", "true");
+      await expect(row(page, "NOT_IN_SCC").first()).toBeVisible();
+      // The chosen tab survives Next (the state lives in the parent).
+      await page.getByRole("button", { name: /^Next/ }).click();
+      await expect(page.getByRole("heading", { name: "Store 1002" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "By check" })).toHaveAttribute("aria-selected", "true");
+    });
+
+    test("I7-AC-3: a matched pair highlights its partner on hover, focus and select; Esc clears", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      const mine = line(leftPane(page), /MN0000101/);
+      const partner = itemOf(line(rightPane(page).locator("section").filter({ hasText: "SCC invoices" }), /MN0000101/));
+      await expect(mine).toContainText("Matched");
+      await expect(partner).not.toHaveClass(/ring-blue-700/);
+
+      await mine.hover();
+      await expect(partner).toHaveClass(/ring-blue-700/);
+      await page.mouse.move(0, 0);
+      await expect(partner).not.toHaveClass(/ring-blue-700/);
+
+      await mine.focus();
+      await expect(partner).toHaveClass(/ring-blue-700/);
+
+      await page.keyboard.press("Enter");
+      await expect(mine).toHaveAttribute("aria-pressed", "true");
+      await page.keyboard.press("Escape");
+      await expect(mine).toHaveAttribute("aria-pressed", "false");
+      await expect(partner).not.toHaveClass(/ring-blue-700/);
+    });
+
+    test("I7-AC-8: not-found tags (SCC invoice) and an other-store transfer line on the right", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      // MN0000104 is on the worksheet but not in SCC.
+      await expect(line(leftPane(page), /MN0000104/)).toContainText("Not found in SCC invoices");
+      // MN0000105 is in SCC but not on the worksheet.
+      await expect(line(rightPane(page), /MN0000105/)).toContainText("Not on this store's worksheet");
+      // Store 1002's transfer lines that name 1001 show under "Other stores' worksheets".
+      const other = rightPane(page).locator("section").filter({ hasText: "Other stores' worksheets" });
+      await expect(other.getByRole("button", { name: /Store 1002 worksheet: transfer/ }).first()).toBeVisible();
+      // The same transfer shows on store 1002's own worksheet too.
+      await page.getByRole("button", { name: /All stores/ }).click();
+      await openSide(page, /Store 1002/);
+      await expect(line(leftPane(page, "1002"), /Transfer/)).toBeVisible();
+    });
+
+    test("I7-AC-9: an amount mismatch shows both amounts and the signed difference", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      const mismatch = line(leftPane(page), /MN0000102/);
+      await expect(mismatch).toContainText("Amount differs");
+      await expect(mismatch).toContainText(/\$500\.00/);
+      await expect(mismatch).toContainText(/\$520\.00/);
+      await expect(mismatch).toContainText(/difference -\$20\.00/);
+    });
+
+    test("I7-AC-5: the summary bar has counts including Needs review, and All / Issues only filters lines", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      const bar = page.getByRole("group", { name: "Side by side summary" });
+      for (const label of ["Matched", "Amount differs", "Not found", "Not on worksheet", "Needs review"]) {
+        await expect(bar.getByRole("listitem").filter({ hasText: label }).first()).toBeVisible();
+      }
+      const matchedLine = line(leftPane(page), /MN0000101/);
+      await expect(matchedLine).toBeVisible();
+      await page.getByRole("button", { name: "Issues only" }).click();
+      await expect(page.getByRole("button", { name: "Issues only" })).toHaveAttribute("aria-pressed", "true");
+      await expect(leftPane(page).getByRole("button", { name: /MN0000101/ })).toHaveCount(0);
+      await expect(line(leftPane(page), /MN0000102/)).toBeVisible();
+      await page.getByRole("button", { name: "All", exact: true }).click();
+      await expect(matchedLine).toBeVisible();
+    });
+
+    test("I7-AC-7: review controls sit on left lines only and keep their state", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      const item = itemOf(line(leftPane(page), /MN0000104/));
+      await item.getByLabel("Reviewed").check();
+      await expect(item.getByLabel("Reviewed")).toBeChecked();
+      await expect(rightPane(page).getByLabel("Reviewed")).toHaveCount(0);
+      // Same flag in By check shows the same state.
+      await page.getByRole("tab", { name: "By check" }).click();
+      await expect(row(page, "NOT_IN_SCC").first().getByLabel("Reviewed")).toBeChecked();
+    });
+
+    test("I7-AC-10: layout fits the width (stacked at 390px, two scrolling columns at 1280px)", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      const l = (await leftPane(page).boundingBox())!;
+      const r = (await rightPane(page).boundingBox())!;
+      if (width < 768) {
+        expect(r.y).toBeGreaterThan(l.y); // worksheet first, counterpart below
+        expect(Math.abs(r.x - l.x)).toBeLessThan(4);
+        await expect(leftPane(page).getByText(/Compared with:/).first()).toBeVisible();
+      } else {
+        expect(r.x).toBeGreaterThan(l.x + l.width - 4); // side by side
+        expect(Math.abs(r.y - l.y)).toBeLessThan(8);
+        for (const pane of [leftPane(page), rightPane(page)]) {
+          await expect(pane).toHaveAttribute("tabindex", "0");
+          expect(await pane.evaluate((el) => getComputedStyle(el).overflowY)).toBe("auto");
+        }
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+      expect(overflow).toBe(false);
+    });
+
+    test("I7-AC-11: no axe violations on the Side by side tab", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      await runAxe(page, "side by side");
+      await line(leftPane(page), /MN0000101/).click();
+      await runAxe(page, "side by side, line selected");
+    });
+
     test("AC-26: no axe violations on the main screens", async ({ page }) => {
       await page.goto("/");
       await runAxe(page, "empty home");
