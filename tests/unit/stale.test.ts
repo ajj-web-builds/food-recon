@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPulledAtCt, staleness } from "@/lib/sources/stale";
+import { formatPulledAtCt, pullNotesTitle, staleness } from "@/lib/sources/stale";
 
 const PULLED = "2026-01-19T12:02:00Z";
 const t = Date.parse(PULLED);
@@ -21,5 +21,12 @@ describe("I6-AC-13: staleness warning", () => {
 describe("I6-AC-12: Pulled at in Central time", () => {
   it("formats winter time as CST", () => {
     expect(formatPulledAtCt("2026-01-19T12:02:00Z")).toBe("Mon Jan 19, 6:02 AM CT");
+  });
+});
+
+describe("E4: notes from the pull", () => {
+  it("shows a count heading only when there are notes", () => {
+    expect(pullNotesTitle([])).toBeNull();
+    expect(pullNotesTitle(["a", "b"])).toBe("Notes from the pull (2)");
   });
 });

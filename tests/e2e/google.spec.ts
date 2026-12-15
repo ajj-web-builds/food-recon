@@ -18,7 +18,7 @@ window.google = { accounts: { oauth2: {
 } } };`;
 
 const ts = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
-function makeBundle(pulledAt: string) {
+function makeBundle(pulledAt: string, warnings: string[] = []) {
   const stores = ["1001", "1002", "1003"];
   return {
     version: 1,
@@ -46,14 +46,14 @@ function makeBundle(pulledAt: string) {
     })),
     creditList: [],
     creditItems: [],
-    warnings: [],
+    warnings,
   };
 }
 
 type Mode = "ok" | "401" | "empty" | "invalid";
-async function mockGoogle(page: Page, opts: { mode?: Mode; pulledAt?: string } = {}) {
+async function mockGoogle(page: Page, opts: { mode?: Mode; pulledAt?: string; warnings?: string[] } = {}) {
   const log: string[] = [];
-  const state = { mode: opts.mode ?? "ok", pulledAt: opts.pulledAt ?? ts(new Date()) };
+  const state = { mode: opts.mode ?? "ok", pulledAt: opts.pulledAt ?? ts(new Date()), warnings: opts.warnings ?? [] };
   // Anything else on a Google origin is blocked, so a stray call fails the test instead of reaching the network.
   await page.route(/^https:\/\/(accounts\.google\.com|www\.googleapis\.com)\//, (r) => r.abort());
   await page.route("https://accounts.google.com/gsi/client", (r) => r.fulfill({ contentType: "text/javascript", body: GIS_STUB }));
@@ -64,7 +64,7 @@ async function mockGoogle(page: Page, opts: { mode?: Mode; pulledAt?: string } =
     log.push(url);
     if (state.mode === "401") return r.fulfill({ status: 401, json: { error: { code: 401 } } });
     if (url.includes("alt=media")) {
-      const b = state.mode === "invalid" ? { ...makeBundle(state.pulledAt), version: 2 } : makeBundle(state.pulledAt);
+      const b = state.mode === "invalid" ? { ...makeBundle(state.pulledAt, state.warnings), version: 2 } : makeBundle(state.pulledAt, state.warnings);
       return r.fulfill({ contentType: "application/json", json: b });
     }
     if (state.mode === "empty") return r.fulfill({ json: { files: [] } });
@@ -91,7 +91,7 @@ const panel = (page: Page) => page.getByRole("region", { name: "Google Drive SCC
 test("I6-AC-16/21/23: signed out shows the sign-in button and makes no Google call", async ({ page }) => {
   const { log } = await mockGoogle(page);
   const scripts: string[] = [];
-  page.on("request", (r) => r.url().includes("accounts.google.com") && scripts.push(r.url()));
+  page.on("request", (r) => new URL(r.url()).hostname === "accounts.google.com" && scripts.push(r.url()));
   await page.goto("/");
   await expect(signIn(page)).toBeVisible();
   await expect(panel(page).getByText(/Reads one JSON file/)).toBeVisible();
@@ -215,4 +215,16 @@ test("I6-D5: loading a saved session while the Drive bundle is active switches t
   await load.click();
   await expect(panel(page).getByText("Active SCC source: Manual files")).toBeVisible();
   await expect(page.getByText(/Switched to manual files: the session's own SCC data/)).toBeVisible();
+});
+
+test("E4: the Drive panel lists the notes from the pull behind an expandable heading", async ({ page }) => {
+  await mockGoogle(page, { warnings: ["a.pdf: skipped, it is not an SCC invoice.", "and 3 more"] });
+  await page.goto("/");
+  await signIn(page).click();
+  const summary = panel(page).getByText("Notes from the pull (2)");
+  await expect(summary).toBeVisible();
+  await expect(panel(page).getByText("a.pdf: skipped, it is not an SCC invoice.")).toBeHidden();
+  await summary.click();
+  await expect(panel(page).getByText("a.pdf: skipped, it is not an SCC invoice.")).toBeVisible();
+  await runAxe(page, "pull notes open");
 });

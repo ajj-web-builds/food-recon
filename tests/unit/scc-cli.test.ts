@@ -138,27 +138,41 @@ describe("I6-AC-4/6: scc:bundle CLI", () => {
       expect(r.lines[0]).toContain("No My Orders export");
     });
 
-    it("unreadable file", async () => {
+    it("an unreadable file is skipped with a warning, and the pull still succeeds", async () => {
       const dir = sandbox("unreadable");
       copyFileSync(path.join(GEN, "orders.xlsx"), path.join(dir, "orders.xlsx"));
       writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(MANIFEST));
       writeFileSync(path.join(dir, "broken.xlsx"), "this is not a spreadsheet");
       const o = out();
       const r = await runSccBundle(dir, o);
+      expect(r.code).toBe(0);
+      expect(r.lines).toContain("Skipped files: 1");
+      const v = validateSccBundle(JSON.parse(readFileSync(o, "utf8")));
+      expect(v.ok && v.data.warnings.some((w) => w.startsWith("broken.xlsx: skipped"))).toBe(true);
+    });
+
+    it("an unusable file with no orders read still fails", async () => {
+      const dir = sandbox("only-broken");
+      writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(MANIFEST));
+      writeFileSync(path.join(dir, "broken.xlsx"), "this is not a spreadsheet");
+      const o = out();
+      const r = await runSccBundle(dir, o);
       expect(r.code).toBe(1);
-      expect(r.lines[0]).toContain("broken.xlsx");
       expect(existsSync(o)).toBe(false);
     });
 
-    it("a credit-items folder file of the wrong type", async () => {
+    it("a credit-items folder file of the wrong type is skipped with a warning", async () => {
       const dir = sandbox("wrong-type");
       copyFileSync(path.join(GEN, "orders.xlsx"), path.join(dir, "orders.xlsx"));
       writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(MANIFEST));
       mkdirSync(path.join(dir, "credit-items"));
       copyFileSync(path.join(GEN, "orders.xlsx"), path.join(dir, "credit-items", "oops.xlsx"));
-      const r = await runSccBundle(dir, out());
-      expect(r.code).toBe(1);
-      expect(r.lines[0]).toContain("oops.xlsx is not a Credit Request Items export");
+      const o = out();
+      const r = await runSccBundle(dir, o);
+      expect(r.code).toBe(0);
+      expect(r.lines).toContain("Skipped files: 1");
+      const v = validateSccBundle(JSON.parse(readFileSync(o, "utf8")));
+      expect(v.ok && v.data.warnings).toContain("oops.xlsx: skipped, it is not a Credit Request Items export");
     });
   });
 });

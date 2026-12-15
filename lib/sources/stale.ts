@@ -35,3 +35,7 @@ export function formatPulledAtCt(pulledAt: string): string {
   );
   return `${p.weekday} ${p.month} ${p.day}, ${p.hour}:${p.minute} ${String(p.dayPeriod).toUpperCase()} CT`;
 }
+
+/** Heading for the expandable list of notes from the pull, or null when there are none. */
+export const pullNotesTitle = (warnings: readonly string[]): string | null =>
+  warnings.length === 0 ? null : `Notes from the pull (${warnings.length})`;

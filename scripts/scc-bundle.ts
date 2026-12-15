@@ -88,12 +88,21 @@ export async function runSccBundle(rawDir: string | undefined, outFile: string |
   const creditItems: CreditItemRow[] = [];
   const warnings: string[] = [];
   const notes: string[] = [];
+  let skipped = 0;
+  // One unusable file never aborts the pull: it is skipped and noted in the bundle warnings.
+  const skip = (name: string, reason: string) => {
+    skipped++;
+    warnings.push(`${name}: skipped, ${reason.replace(/^The file \S+ could not be used: /, "")}`);
+  };
   const counts = { orderFiles: 0, pdfs: 0, creditListFiles: 0, creditItemFiles: 0 };
   const addWarnings = (name: string, ws: string[]) => warnings.push(...ws.map((w) => `${name}: ${w}`));
 
   for (const name of await listFiles(rawDir, ".xlsx")) {
     const r = await load(rawDir, name);
-    if (!r.ok) return failure(r.message);
+    if (!r.ok) {
+      skip(name, r.message);
+      continue;
+    }
     const f = r.file;
     if (f.kind === "orders") {
       orders.push(...f.data);
@@ -115,8 +124,14 @@ export async function runSccBundle(rawDir: string | undefined, outFile: string |
   // file content; the file name is only a fallback for rows that have none.
   for (const name of await listFiles(path.join(rawDir, "my_orders"), ".xlsx")) {
     const r = await load(path.join(rawDir, "my_orders"), name);
-    if (!r.ok) return failure(r.message);
-    if (r.file.kind !== "orders") return failure(`The file ${name} is not a My Orders export.`);
+    if (!r.ok) {
+      skip(name, r.message);
+      continue;
+    }
+    if (r.file.kind !== "orders") {
+      skip(name, "it is not a My Orders export");
+      continue;
+    }
     const fallback = storeFromName(name);
     orders.push(...r.file.data.map((o) => (o.store || !fallback ? o : { ...o, store: fallback })));
     counts.orderFiles++;
@@ -124,8 +139,14 @@ export async function runSccBundle(rawDir: string | undefined, outFile: string |
   }
   for (const name of await listFiles(path.join(rawDir, "credit_requests"), ".xlsx")) {
     const r = await load(path.join(rawDir, "credit_requests"), name);
-    if (!r.ok) return failure(r.message);
-    if (r.file.kind !== "credit-list") return failure(`The file ${name} is not a Credit Request list export.`);
+    if (!r.ok) {
+      skip(name, r.message);
+      continue;
+    }
+    if (r.file.kind !== "credit-list") {
+      skip(name, "it is not a Credit Request list export");
+      continue;
+    }
     const fallback = storeFromName(name);
     creditList.push(...r.file.data.map((c) => (c.store || !fallback ? c : { ...c, store: fallback })));
     counts.creditListFiles++;
@@ -135,8 +156,14 @@ export async function runSccBundle(rawDir: string | undefined, outFile: string |
 
   for (const name of await listFiles(path.join(rawDir, "invoices"), ".pdf")) {
     const r = await load(path.join(rawDir, "invoices"), name);
-    if (!r.ok) return failure(r.message);
-    if (r.file.kind !== "invoice-pdf") return failure(`The file ${name} is not an SCC invoice.`);
+    if (!r.ok) {
+      skip(name, r.message);
+      continue;
+    }
+    if (r.file.kind !== "invoice-pdf") {
+      skip(name, "it is not an SCC invoice");
+      continue;
+    }
     invoices.push(r.file.data);
     counts.pdfs++;
     addWarnings(name, r.file.warnings);
@@ -184,8 +211,14 @@ export async function runSccBundle(rawDir: string | undefined, outFile: string |
 
   for (const name of await listFiles(path.join(rawDir, "credit-items"), ".xlsx")) {
     const r = await load(path.join(rawDir, "credit-items"), name);
-    if (!r.ok) return failure(r.message);
-    if (r.file.kind !== "credit-items") return failure(`The file ${name} is not a Credit Request Items export.`);
+    if (!r.ok) {
+      skip(name, r.message);
+      continue;
+    }
+    if (r.file.kind !== "credit-items") {
+      skip(name, "it is not a Credit Request Items export");
+      continue;
+    }
     creditItems.push(...r.file.data);
     counts.creditItemFiles++;
     addWarnings(name, r.file.warnings);
@@ -211,6 +244,7 @@ export async function runSccBundle(rawDir: string | undefined, outFile: string |
       `Stores: ${b.stores.join(", ") || "none"}`,
       `Orders: ${b.orders.length}, invoices: ${b.invoices.length}, credit requests: ${b.creditList.length}, credit items: ${b.creditItems.length}`,
       `Files read: ${counts.orderFiles} orders, ${counts.creditListFiles} credit list, ${counts.creditItemFiles} credit items, ${counts.pdfs} PDFs`,
+      `Skipped files: ${skipped}`,
       `Warnings: ${b.warnings.length}`,
     ],
   };

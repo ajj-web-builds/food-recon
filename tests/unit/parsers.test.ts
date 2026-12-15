@@ -157,3 +157,42 @@ describe("D7: invoice PDF amounts on the line below the label", () => {
     expect(r.warnings).toContain("TOTAL TAXES not found");
   });
 });
+
+describe("E2-E4: invoice amounts by position, no-food invoices, quiet warnings", () => {
+  const it0 = (str: string, x: number, y: number) => ({ str, transform: [1, 0, 0, 1, x, y] });
+  const head = [it0("INVOICE", 10, 700), it0("Invoice No: MN0000101", 10, 690), it0("Invoice Date: 1/6/2026", 10, 680), it0("Domino's Store 1001", 10, 670)];
+
+  it("takes the amount that sits just above TOTAL AMOUNT DUE and does not swap it with TOTAL TAXES", async () => {
+    const { itemsToLines, amountsByPosition, parseInvoiceText } = await import("@/lib/parse/invoice-pdf");
+    const items = [
+      ...head,
+      it0("Food SUBTOTAL: $100.00", 10, 140),
+      it0("TOTAL TAXES:", 300, 120),
+      it0("5.00", 450, 120),
+      it0("105.00", 450, 104),
+      it0("TOTAL AMOUNT DUE:", 300, 100),
+    ];
+    expect(amountsByPosition(items)).toMatchObject({ taxes: "5.00", due: "105.00" });
+    const r = parseInvoiceText(itemsToLines(items), amountsByPosition(items));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data).toMatchObject({ foodSubtotal: 100, totalTaxes: 5, totalDue: 105, nonFoodSubtotal: null });
+    expect(r.warnings).toEqual([]); // no Non-Food section is normal
+  });
+
+  it("an invoice with no Food section is valid: food 0 with a warning", async () => {
+    const { parseInvoiceText } = await import("@/lib/parse/invoice-pdf");
+    const r = parseInvoiceText(["INVOICE", "Invoice No: MN0000101", "Invoice Date: 1/6/2026", "Domino's Store 1001", "Non-Food SUBTOTAL: $5.00", "TOTAL TAXES: $0.50", "TOTAL AMOUNT DUE: $5.50"]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data).toMatchObject({ foodSubtotal: 0, nonFoodSubtotal: 5, totalDue: 5.5 });
+    expect(r.warnings).toEqual(["No food on this invoice"]);
+  });
+
+  it("still fails when there is no food, no non-food and no total due", async () => {
+    const { parseInvoiceText } = await import("@/lib/parse/invoice-pdf");
+    const r = parseInvoiceText(["INVOICE", "Invoice No: MN0000101", "Invoice Date: 1/6/2026"]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("NO_FOOD_SUBTOTAL");
+  });
+});

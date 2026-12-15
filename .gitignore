@@ -59,4 +59,4 @@ next-env.d.ts
 # SCC bundles and raw hub exports are real data: never commit them (synthetic ones live in tests/fixtures)
 /scc-*.json
 /raw/
-/.next-google/
+/.next-*/

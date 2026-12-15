@@ -324,7 +324,9 @@ describe("I6-AC-18: read-only, one file, token only in the Authorization header"
     await s.p.refresh();
     expect(s.calls).toHaveLength(2);
     for (const c of s.calls) {
-      expect(c.url.startsWith("https://www.googleapis.com/")).toBe(true);
+      const u = new URL(c.url);
+      expect(u.protocol).toBe("https:");
+      expect(u.hostname).toBe("www.googleapis.com");
       expect(c.url).not.toContain(TOKEN);
       expect(c.init?.method).toBe("GET");
       expect(c.init?.body).toBeUndefined();

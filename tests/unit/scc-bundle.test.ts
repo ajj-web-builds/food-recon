@@ -269,3 +269,14 @@ describe("D6: tolerant manifest and additive totalDollars", () => {
     expect(buildSccBundle(input({ orders: [blank("SO7"), blank("SO8"), blank("SO7")] })).orders).toHaveLength(2);
   });
 });
+
+describe("E4: warnings are de-duplicated and capped at 100", () => {
+  it("keeps 99 and ends with 'and N more'", async () => {
+    const { buildSccBundle, MAX_WARNINGS } = await import("@/lib/scc/bundle");
+    const manifest = { pulledAt: "2026-01-19T12:02:00Z", periodStart: "2026-01-05", periodEnd: "2026-01-19" };
+    const many = Array.from({ length: 150 }, (_, i) => `w${String(i).padStart(3, "0")}`);
+    const b = buildSccBundle({ manifest, orders: [], invoices: [], creditList: [], creditItems: [], warnings: [...many, ...many] });
+    expect(b.warnings).toHaveLength(MAX_WARNINGS);
+    expect(b.warnings[MAX_WARNINGS - 1]).toBe("and 51 more");
+  });
+});

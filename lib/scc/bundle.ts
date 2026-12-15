@@ -323,6 +323,13 @@ export function buildSccBundle(input: SccBuildInput): SccBundle {
     invoices,
     creditList,
     creditItems,
-    warnings: [...new Set(input.warnings ?? [])].sort(cmp),
+    warnings: capWarnings([...new Set(input.warnings ?? [])].sort(cmp)),
   };
+}
+
+export const MAX_WARNINGS = 100;
+
+/** At most MAX_WARNINGS entries; when cut, the last one says how many more there were. */
+function capWarnings(w: string[]): string[] {
+  return w.length <= MAX_WARNINGS ? w : [...w.slice(0, MAX_WARNINGS - 1), `and ${w.length - (MAX_WARNINGS - 1)} more`];
 }

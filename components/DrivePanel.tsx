@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import type { SccBundle } from "@/lib/scc/bundle";
 import { isDriveId } from "@/lib/sources/drive";
-import { formatPulledAtCt, staleness } from "@/lib/sources/stale";
+import { formatPulledAtCt, pullNotesTitle, staleness } from "@/lib/sources/stale";
 import { loadFolderOverride, saveFolderOverride } from "@/lib/storage";
 import { btn, btnPlain, fmtPeriod, inputCls, panel } from "./ui";
 
@@ -147,6 +147,16 @@ export function DrivePanel(p: DrivePanelProps) {
               <dt className="font-bold">Stores</dt>
               <dd>{p.bundle.stores.join(", ") || "none"}</dd>
             </dl>
+          )}
+          {p.bundle && pullNotesTitle(p.bundle.warnings) && (
+            <details className="mt-3 border-2 border-black p-3">
+              <summary className="min-h-11 cursor-pointer font-bold">{pullNotesTitle(p.bundle.warnings)}</summary>
+              <ul className="mt-2 list-disc pl-6 text-base">
+                {p.bundle.warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </details>
           )}
           {p.bundle && stale?.stale && (
             <p role="status" className="mt-3 border-2 border-black bg-yellow-200 p-3 text-base font-bold">
