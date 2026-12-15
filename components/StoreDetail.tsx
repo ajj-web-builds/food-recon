@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { CheckResult, CheckStatus, CheckType } from "@/lib/checks";
 import { money } from "@/lib/checks/util";
 import {
@@ -14,8 +14,18 @@ import {
   type ReviewPatch,
   type StoreGroup,
 } from "@/lib/review";
-import type { ReviewProgress, WorksheetSummary } from "@/lib/types";
+import { buildPairing } from "@/lib/pairing";
+import type { ReviewProgress, SessionData, WorksheetSummary } from "@/lib/types";
+import { TwoPane } from "./TwoPane";
 import { GroupStatusBadge, StatusBadge, btnPlain, fmtDate, fmtPeriod, inputCls, plural } from "./ui";
+
+type Tab = "side" | "check";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "side", label: "Side by side" },
+  { id: "check", label: "By check" },
+];
+// The chosen tab is remembered while the page stays open, so Prev/Next and the switcher keep it.
+let lastTab: Tab = "side";
 
 const SUMMARY_LABELS: [keyof WorksheetSummary, string][] = [
   ["beginningFoodInventory", "Beginning food inventory"],
@@ -152,6 +162,9 @@ function ResultRow({
 }
 
 interface Props {
+  data: SessionData;
+  /** Every engine result (all stores), as buildPairing needs the other stores' lines too. */
+  allResults: CheckResult[];
   groups: StoreGroup[];
   index: number;
   progress: ReviewProgress;
@@ -162,8 +175,22 @@ interface Props {
   onExportCsv: () => void;
 }
 
-export function StoreDetail({ groups, index, progress, onReview, onDone, onSelect, onBack, onExportCsv }: Props) {
+export function StoreDetail({ data, allResults, groups, index, progress, onReview, onDone, onSelect, onBack, onExportCsv }: Props) {
   const group = groups[index];
+  const [tab, setTabState] = useState<Tab>(lastTab);
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ side: null, check: null });
+  const pairing = useMemo(() => buildPairing(data, allResults, group.store, group.periodStart), [data, allResults, group.store, group.periodStart]);
+  const setTab = (t: Tab) => {
+    lastTab = t;
+    setTabState(t);
+  };
+  const onTabKey = (e: KeyboardEvent, i: number) => {
+    const to = e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i + TABS.length - 1) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    setTab(TABS[to].id);
+    tabRefs.current[TABS[to].id]?.focus();
+  };
   const [filters, setFilters] = useState<Filters>(defaultFilters);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
   const heading = useRef<HTMLHeadingElement>(null);
@@ -252,6 +279,36 @@ export function StoreDetail({ groups, index, progress, onReview, onDone, onSelec
         </dl>
       </details>
 
+      <div role="tablist" aria-label="Result view" className="mt-3 flex gap-2">
+        {TABS.map((t, i) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              tabRefs.current[t.id] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls={`tabpanel-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
+            onClick={() => setTab(t.id)}
+            onKeyDown={(e) => onTabKey(e, i)}
+            className={`min-h-11 flex-1 border-2 border-black px-4 py-2 text-base font-extrabold text-black md:flex-none ${tab === t.id ? "bg-yellow-300" : "bg-white hover:bg-neutral-100"}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "side" && (
+        <div role="tabpanel" id="tabpanel-side" aria-labelledby="tab-side" className="mt-3">
+          <TwoPane pairing={pairing} results={group.results} progress={progress} onReview={onReview} />
+        </div>
+      )}
+
+      {tab === "check" && (
+      <div role="tabpanel" id="tabpanel-check" aria-labelledby="tab-check">
       <form className="mt-3 grid items-end gap-2 border-2 border-black bg-white p-3 text-black md:grid-cols-6" onSubmit={(e) => e.preventDefault()} role="search">
         <div className="md:col-span-2">
           <label htmlFor="q" className="block text-base font-bold">
@@ -327,6 +384,8 @@ export function StoreDetail({ groups, index, progress, onReview, onDone, onSelec
           </ul>
         </section>
       ))}
+      </div>
+      )}
 
       <nav
         aria-label="Store navigation"

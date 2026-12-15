@@ -403,6 +403,8 @@ export function ReconApp() {
           {index >= 0 ? (
             <StoreDetail
               key={groups[index].id}
+              data={data}
+              allResults={checked.results}
               groups={groups}
               index={index}
               progress={progress}

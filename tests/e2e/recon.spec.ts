@@ -30,6 +30,12 @@ async function uploadAll(page: Page) {
   await expect(page.getByText("Reading files…")).toHaveCount(0, { timeout: 60_000 });
 }
 
+// Opens a store and switches to the "By check" tab (the default tab is "Side by side"; full e2e for it comes later).
+async function openStore(page: Page, name: RegExp = /Store 1001/) {
+  await page.getByRole("button", { name }).click();
+  await page.getByRole("tab", { name: "By check" }).click();
+}
+
 const row = (page: Page, code: string) => page.getByRole("listitem").filter({ hasText: code });
 
 async function runAxe(page: Page, label: string) {
@@ -54,7 +60,7 @@ for (const width of [390, 1280]) {
       page.on("request", (r) => requests.push({ url: r.url(), method: r.method() }));
       await uploadAll(page);
 
-      await page.getByRole("button", { name: /Store 1001/ }).click();
+      await openStore(page);
       const expected = [
         "NOT_IN_SCC", // wrong invoice number
         "DATE_DIFFERS",
@@ -94,7 +100,7 @@ for (const width of [390, 1280]) {
 
     test("filter, CSV export, print view", async ({ page }) => {
       await uploadAll(page);
-      await page.getByRole("button", { name: /Store 1001/ }).click();
+      await openStore(page);
       await page.getByLabel("Status", { exact: true }).selectOption("Matched");
       await expect(page.getByRole("listitem").filter({ hasText: "NOT_IN_SCC" })).toHaveCount(0);
       await page.getByLabel("Status", { exact: true }).selectOption("All");
@@ -118,7 +124,7 @@ for (const width of [390, 1280]) {
     test("save, load and delete a session; JSON export and import keep progress", async ({ page }) => {
       page.on("dialog", (d) => void d.accept());
       await uploadAll(page);
-      await page.getByRole("button", { name: /Store 1001/ }).click();
+      await openStore(page);
       const r = row(page, "NOT_IN_SCC").first();
       await r.getByLabel("Reviewed").check();
       await page.getByRole("button", { name: /All stores/ }).click();
@@ -133,7 +139,7 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "Delete all local data" }).click();
       await expect(page.getByText("No stores yet")).toBeVisible();
       await page.getByLabel("Import session (JSON)").setInputFiles(jsonPath);
-      await page.getByRole("button", { name: /Store 1001/ }).click();
+      await openStore(page);
       await expect(row(page, "NOT_IN_SCC").first().getByLabel("Reviewed")).toBeChecked();
 
       await page.getByRole("button", { name: /All stores/ }).click();
@@ -157,7 +163,7 @@ for (const width of [390, 1280]) {
 
     test("AC-34: review state, notes and Done persist across store switches and reload", async ({ page }) => {
       await uploadAll(page);
-      await page.getByRole("button", { name: /Store 1001/ }).click();
+      await openStore(page);
       const r = row(page, "NOT_IN_SCC").first();
       await r.getByLabel("Reviewed").check();
       await r.getByRole("button", { expanded: false }).click();
@@ -185,7 +191,7 @@ for (const width of [390, 1280]) {
       await page.waitForTimeout(500); // let the autosave finish
 
       await page.reload();
-      await page.getByRole("button", { name: /Store 1001/ }).click();
+      await openStore(page);
       await expect(page.getByLabel("Done with this store")).toBeChecked();
       await expect(row(page, "NOT_IN_SCC").first().getByLabel("Reviewed")).toBeChecked();
       await row(page, "NOT_IN_SCC").first().getByRole("button", { expanded: false }).click();
@@ -197,7 +203,7 @@ for (const width of [390, 1280]) {
       await runAxe(page, "empty home");
       await uploadAll(page);
       await runAxe(page, "dashboard");
-      await page.getByRole("button", { name: /Store 1001/ }).click();
+      await openStore(page);
       await row(page, "NOT_IN_SCC").first().getByRole("button", { expanded: false }).click();
       await runAxe(page, "store detail");
     });
