@@ -77,7 +77,7 @@ function cleanProgress(raw: unknown): ReviewProgress {
     out.reviews = Object.fromEntries(
       Object.entries(raw.reviews)
         .filter(([, v]) => isObj(v))
-        .map(([k, v]) => {
+        .map(([k, v]): [string, ReviewProgress["reviews"][string]] => {
           const o = v as Record<string, unknown>;
           const note = typeof o.note === "string" ? o.note.slice(0, NOTE_MAX) : "";
           return [k, { reviewed: o.reviewed === true, resolved: o.resolved === true, ...(note ? { note } : {}) }];

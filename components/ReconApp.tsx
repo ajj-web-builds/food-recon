@@ -1,0 +1,315 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { runChecks } from "@/lib/checks";
+import { MAX_IMPORT_BYTES, flagsToCsv, parseSessionJson, sessionToJson } from "@/lib/export";
+import {
+  buildGroups,
+  dataFromEntries,
+  emptyProgress,
+  entriesFromData,
+  overall,
+  setStoreDone,
+  updateReview,
+  type FileEntry,
+  type ReviewPatch,
+} from "@/lib/review";
+import { ManualUploadSourceProvider } from "@/lib/sources/manual";
+import { createSourceProvider } from "@/lib/sources/config";
+import { deleteAllLocalData, deleteSession, listSessions, loadSession, saveSession, type SessionSummary } from "@/lib/storage";
+import { SESSION_VERSION, type ReviewProgress, type Session } from "@/lib/types";
+import { Dashboard, SummaryStrip } from "./Dashboard";
+import { PrintView } from "./PrintView";
+import { SessionsPanel } from "./SessionsPanel";
+import { StoreDetail } from "./StoreDetail";
+import { UploadPanels } from "./UploadPanels";
+
+const AUTOSAVE_ID = "autosave";
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+function download(name: string, mime: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Anything read back from storage goes through the same validation as an imported file. */
+function sanitize(s: Session | null): Session | null {
+  if (!s) return null;
+  const r = parseSessionJson(JSON.stringify(s));
+  return r.ok ? { ...r.session, id: s.id } : null;
+}
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
+
+export function ReconApp() {
+  const [provider] = useState(() => {
+    const p = createSourceProvider();
+    if (!(p instanceof ManualUploadSourceProvider)) throw new Error("The manual upload provider is required.");
+    return p;
+  });
+  const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [progress, setProgress] = useState<ReviewProgress>(emptyProgress);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+
+  const data = useMemo(() => dataFromEntries(entries), [entries]);
+  const checked = useMemo(() => {
+    try {
+      return { results: runChecks(data), error: "" };
+    } catch {
+      return { results: [], error: "The checks could not run on this data. Remove the last file you added and try again." };
+    }
+  }, [data]);
+  const groups = useMemo(() => buildGroups(data, checked.results, progress), [data, checked.results, progress]);
+  const totals = useMemo(() => overall(groups, progress), [groups, progress]);
+  const index = selected === null ? -1 : groups.findIndex((g) => g.id === selected);
+
+  const refreshSessions = useCallback(async () => {
+    try {
+      setSessions((await listSessions()).filter((s) => s.id !== AUTOSAVE_ID));
+    } catch {
+      setNotice("Saved sessions could not be listed in this browser.");
+    }
+  }, []);
+
+  const clearProvider = useCallback(async () => {
+    for (const f of await provider.listFiles()) provider.removeFile(f.id);
+  }, [provider]);
+
+  const apply = useCallback(
+    async (s: Session) => {
+      await clearProvider();
+      setEntries(entriesFromData(s.data));
+      setProgress(s.progress);
+      setSelected(null);
+    },
+    [clearProvider],
+  );
+
+  // Restore the autosaved work on load (covers reload and reopening the browser).
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const s = sanitize(await loadSession(AUTOSAVE_ID));
+        if (s && live) {
+          setEntries(entriesFromData(s.data));
+          setProgress(s.progress);
+        }
+      } catch {
+        if (live) setNotice("Earlier work could not be restored from this browser.");
+      }
+      if (live) setHydrated(true);
+      void refreshSessions();
+    })();
+    return () => {
+      live = false;
+    };
+  }, [refreshSessions]);
+
+  // Autosave on every change to the data or the review progress.
+  useEffect(() => {
+    if (!hydrated) return;
+    const empty = data.worksheets.length === 0 && entries.length === 0 && Object.keys(progress.reviews).length === 0;
+    const job = empty
+      ? deleteSession(AUTOSAVE_ID)
+      : saveSession({ version: SESSION_VERSION, id: AUTOSAVE_ID, name: "Autosave", savedAt: new Date().toISOString(), data, progress });
+    job.catch(() => setNotice("Autosave failed. Export the session as JSON to keep your work."));
+  }, [hydrated, data, entries.length, progress]);
+
+  // [ and ] move between stores while a store is open.
+  useEffect(() => {
+    if (index < 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      if (e.key === "[" && index > 0) setSelected(groups[index - 1].id);
+      if (e.key === "]" && index < groups.length - 1) setSelected(groups[index + 1].id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [index, groups]);
+
+  const addEntries = (added: FileEntry[]) => setEntries((cur) => [...cur, ...added]);
+
+  const onWorksheetFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setBusy(true);
+    try {
+      const { parseFile } = await import("@/lib/parse/detect"); // pdfjs and exceljs load only now
+      const added: FileEntry[] = [];
+      for (const f of files) {
+        const id = `ws-${Date.now()}-${added.length}-${f.name}`;
+        if (f.size > MAX_FILE_BYTES) {
+          added.push({ id, name: f.name, size: f.size, origin: "worksheets", parsed: { kind: "error", message: "This file is too large (25 MB limit)." } });
+          continue;
+        }
+        let parsed = await parseFile(await f.arrayBuffer());
+        if (parsed.kind !== "worksheet" && parsed.kind !== "error" && parsed.kind !== "unknown") {
+          parsed = { kind: "error", message: "This is an SCC file, not a worksheet. Drop it in the SCC data panel." };
+        }
+        added.push({ id, name: f.name, size: f.size, origin: "worksheets", parsed });
+      }
+      addEntries(added);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSccFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setBusy(true);
+    try {
+      const { parseFile } = await import("@/lib/parse/detect");
+      const ok = files.filter((f) => f.size <= MAX_FILE_BYTES);
+      const tooBig = files.filter((f) => f.size > MAX_FILE_BYTES);
+      const descs = await provider.addFiles(ok);
+      const added: FileEntry[] = tooBig.map((f, i) => ({
+        id: `big-${Date.now()}-${i}`,
+        name: f.name,
+        size: f.size,
+        origin: "scc",
+        parsed: { kind: "error", message: "This file is too large (25 MB limit)." },
+      }));
+      for (const d of descs) {
+        let parsed = await parseFile(await provider.getFile(d.id));
+        if (parsed.kind === "worksheet") {
+          provider.removeFile(d.id);
+          parsed = { kind: "error", message: "This is a worksheet. Drop it in the Worksheets panel." };
+        }
+        added.push({ id: d.id, name: d.name, size: d.size, origin: "scc", parsed });
+      }
+      addEntries(added);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onRemove = (id: string) => {
+    provider.removeFile(id);
+    setEntries((cur) => cur.filter((e) => e.id !== id));
+  };
+
+  const onReview = (key: string, patch: ReviewPatch) => setProgress((p) => updateReview(p, key, patch));
+  const onDone = (id: string, done: boolean) => setProgress((p) => setStoreDone(p, id, done));
+
+  const current = (name: string): Session => ({
+    version: SESSION_VERSION,
+    id: crypto.randomUUID(),
+    name,
+    savedAt: new Date().toISOString(),
+    data,
+    progress,
+  });
+
+  const onSave = async (name: string) => {
+    try {
+      await saveSession(current(name));
+      setNotice(`Saved session "${name}".`);
+      await refreshSessions();
+    } catch {
+      setNotice("The session could not be saved in this browser.");
+    }
+  };
+  const onLoad = async (id: string) => {
+    try {
+      const s = sanitize(await loadSession(id));
+      if (!s) return setNotice("That session could not be opened.");
+      await apply(s);
+      setNotice(`Loaded session "${s.name}".`);
+    } catch {
+      setNotice("That session could not be opened.");
+    }
+  };
+  const onDelete = async (id: string) => {
+    try {
+      await deleteSession(id);
+      await refreshSessions();
+      setNotice("Session deleted.");
+    } catch {
+      setNotice("That session could not be deleted.");
+    }
+  };
+  const onImportJson = async (file: File) => {
+    if (file.size > MAX_IMPORT_BYTES) return setNotice("That file is too large to import (10 MB limit).");
+    const r = parseSessionJson(await file.text());
+    if (!r.ok) return setNotice(r.message);
+    await apply(r.session);
+    setNotice(`Imported session "${r.session.name}".`);
+  };
+  const onDeleteAll = async () => {
+    if (!window.confirm("Delete all saved sessions and the autosave from this browser? This cannot be undone.")) return;
+    try {
+      await deleteAllLocalData();
+      await clearProvider();
+      setEntries([]);
+      setProgress(emptyProgress());
+      setSelected(null);
+      setSessions([]);
+      setNotice("All local data was deleted.");
+    } catch {
+      setNotice("Local data could not be deleted. Clear this site's data in your browser settings.");
+    }
+  };
+
+  return (
+    <>
+      <div className="print:hidden">
+        <header className="border-b-4 border-black bg-black text-white">
+          <div className="mx-auto max-w-6xl px-4 py-4">
+            <h1 className="text-2xl font-extrabold md:text-3xl">Food reconciliation</h1>
+            <p className="text-base">Check store worksheets against SCC data. Everything stays in this browser.</p>
+          </div>
+        </header>
+        <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 text-black">
+          <p role="status" className={notice ? "border-2 border-black bg-yellow-200 p-3 text-base font-bold" : "sr-only"}>
+            {notice}
+          </p>
+          {checked.error && (
+            <p role="alert" className="border-2 border-red-800 bg-red-50 p-3 text-base font-bold text-red-800">
+              {checked.error}
+            </p>
+          )}
+          {index >= 0 ? (
+            <StoreDetail
+              key={groups[index].id}
+              groups={groups}
+              index={index}
+              progress={progress}
+              onReview={onReview}
+              onDone={onDone}
+              onSelect={(i) => setSelected(groups[i]?.id ?? null)}
+              onBack={() => setSelected(null)}
+            />
+          ) : (
+            <>
+              <UploadPanels entries={entries} busy={busy} onWorksheetFiles={onWorksheetFiles} onSccFiles={onSccFiles} onRemove={onRemove} />
+              <SummaryStrip o={totals} />
+              <Dashboard groups={groups} progress={progress} onOpen={setSelected} />
+              <SessionsPanel
+                sessions={sessions}
+                hasData={groups.length > 0}
+                onSave={onSave}
+                onLoad={onLoad}
+                onDelete={onDelete}
+                onExportCsv={() => download("flags.csv", "text/csv;charset=utf-8", flagsToCsv(checked.results, progress))}
+                onExportJson={() => download("food-recon-session.json", "application/json", sessionToJson(current("Exported session")))}
+                onImportJson={onImportJson}
+                onPrint={() => window.print()}
+                onDeleteAll={onDeleteAll}
+              />
+            </>
+          )}
+        </main>
+      </div>
+      <PrintView groups={groups} progress={progress} />
+    </>
+  );
+}

@@ -8,6 +8,7 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 - Claude workflow: gave the job token write access to contents, pull requests and issues so @claude can push its branch and open a PR; merging stays human-only.
 
 ### Added
+- Phase 3 of the food reconciliation app (#4): UI. Worksheets and SCC data upload panels (content detection, file chips, warnings, lazy-loaded pdfjs/exceljs), dashboard with store cards and summary strip, store detail (grouped results, filters, search, expandable rows, worksheet summary), store switcher with Prev/Next and `[` `]` shortcuts, Reviewed/Resolved/notes and per-store Done with autosave and restore, CSV export of flags, print view, JSON session export/import, saved sessions and Delete all local data.
 - Phase 2 of the food reconciliation app (#4): pure checks engine in `lib/checks` (food invoices, credit memos, transfers, beverage weeks, Food Bought (Cash)) with the shared result model, $0.01 tolerance and unit tests over the synthetic fixtures. No UI yet.
 - Phase 1 of the food reconciliation app (#4): shared types, parsers (worksheet, My Orders, invoice PDF, credit list, credit items) with content detection, `SourceProvider` seam with manual-upload provider, `lib/storage` (IndexedDB + localStorage fallback), synthetic fixture generator (`npm run fixtures`), unit tests, ADR-0004, `.gitignore` privacy rules. No UI yet.
 - Starter app: home page and /api/health route.
