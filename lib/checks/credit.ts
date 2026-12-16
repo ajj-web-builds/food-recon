@@ -1,4 +1,5 @@
 import type { CreditItemRow, CreditRequestRow, SessionData, Worksheet } from "../types";
+import { invoiceKey, invoicePrefix, prefixFlag } from "../invoice-key";
 import { normalizeStore, round2 } from "../util";
 import type { CheckOptions, CheckResult } from "./types";
 import { diff, inPeriod, money, result, withinTolerance } from "./util";
@@ -30,10 +31,16 @@ export function linkCreditItems(
 export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOptions = {}): CheckResult[] {
   const out: CheckResult[] = [];
   const memos = new Map<string, typeof ws.lines>();
-  for (const l of ws.lines) if (l.kind === "credit-memo") memos.set(l.invoice, [...(memos.get(l.invoice) ?? []), l]);
+  // Keyed by the invoice key, so a credit entered without its letters still pairs (AC-I1).
+  for (const l of ws.lines) {
+    if (l.kind !== "credit-memo") continue;
+    const k = invoiceKey(l.invoice);
+    memos.set(k, [...(memos.get(k) ?? []), l]);
+  }
   const allRows = data.creditItems.flat();
 
-  for (const [invoice, lines] of memos) {
+  for (const [key, lines] of memos) {
+    const invoice = lines[0].invoice;
     const total = round2(lines.reduce((s, l) => s + (l.amount ?? 0), 0));
     const date = lines[0].date;
     if (data.creditItems.length === 0) {
@@ -43,7 +50,7 @@ export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOption
       }));
       continue;
     }
-    const rows = allRows.filter((r) => r.creditInvoiceNo === invoice);
+    const rows = allRows.filter((r) => invoiceKey(r.creditInvoiceNo) === key);
     if (rows.length === 0) {
       out.push(result(ws, T, SRC, {
         status: "Flag", code: "CREDIT_NOT_FOUND", invoice, date, worksheetAmount: total,
@@ -62,14 +69,26 @@ export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOption
     const all = round2(issued.reduce((s, r) => s + (r.approvedAmt ?? 0), 0));
     const noFee = round2(issued.filter((r) => !isFee(r)).reduce((s, r) => s + (r.approvedAmt ?? 0), 0));
     const abs = Math.abs(total);
+    const sccId = rows[0].creditInvoiceNo;
+    const sccPrefix = invoicePrefix(sccId);
+    const badPrefix = lines.map((l) => invoicePrefix(l.invoice)).find((p) => p !== null && sccPrefix !== null && p !== sccPrefix) ?? null;
+    const prefixResult = (sourceAmount: number) =>
+      out.push(result(ws, T, SRC, {
+        status: "Flag", code: "PREFIX_DIFFERS", invoice, date, worksheetAmount: total, sourceAmount, difference: 0,
+        reason: `${prefixFlag(badPrefix ?? "", sccPrefix ?? "")}. Worksheet ${invoice} was paired with SCC ${sccId} on its number.`,
+      }));
     if (withinTolerance(abs, all) || withinTolerance(abs, noFee)) {
       const viaAll = withinTolerance(abs, all);
-      out.push(result(ws, T, SRC, {
-        status: "Matched", code: "MATCHED", invoice, date, worksheetAmount: total, sourceAmount: viaAll ? all : noFee,
-        difference: 0,
-        reason: viaAll ? "Matches the approved total (all items)." : "Matches the approved total excluding fee lines.",
-      }));
+      if (badPrefix) prefixResult(viaAll ? all : noFee);
+      else {
+        out.push(result(ws, T, SRC, {
+          status: "Matched", code: "MATCHED", invoice, date, worksheetAmount: total, sourceAmount: viaAll ? all : noFee,
+          difference: 0,
+          reason: viaAll ? "Matches the approved total (all items)." : "Matches the approved total excluding fee lines.",
+        }));
+      }
     } else {
+      if (badPrefix) prefixResult(all);
       out.push(result(ws, T, SRC, {
         status: "Flag", code: "CREDIT_AMOUNT_DIFFERS", invoice, date, worksheetAmount: total, sourceAmount: all,
         difference: diff(abs, all),
@@ -94,7 +113,7 @@ export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOption
       continue;
     }
     const invoices = [...new Set(data.creditItems[fileIdx].map((r) => r.creditInvoiceNo).filter(Boolean))];
-    const missing = invoices.filter((i) => !memos.has(i));
+    const missing = invoices.filter((i) => !memos.has(invoiceKey(i)));
     for (const inv of missing) {
       out.push(result(ws, T, SRC, {
         status: "Flag", code: "CREDIT_MISSING_FROM_WORKSHEET", invoice: inv, date: cr.submittedDate,

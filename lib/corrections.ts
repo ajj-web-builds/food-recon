@@ -3,6 +3,7 @@
 import { runChecks, type CheckOptions, type CheckResult } from "./checks";
 import type { PairItem } from "./pairing";
 import type { Correction, CorrectionField, CorrectionTarget, CorrectionValue, SessionData, WorksheetLine } from "./types";
+import { invoiceKey } from "./invoice-key";
 import { normalizeStore, round2, toIsoDate, toNumber } from "./util";
 
 export const REASON_MAX = 500;
@@ -227,7 +228,7 @@ export function correctionTarget(item: PairItem, data: SessionData, partner?: Pa
   if (!m || !kind) return null;
   const ws = data.worksheets.find((w) => w.store === m[1] && w.beginDate === m[2]);
   const idx = (ws?.lines ?? []).flatMap((l, i) =>
-    l.kind === kind && l.invoice === item.invoice && (kind !== "food-cash" || (l.date === item.date && l.amount === item.amount)) ? [i] : [],
+    l.kind === kind && invoiceKey(l.invoice) === invoiceKey(item.invoice) && (kind !== "food-cash" || (l.date === item.date && l.amount === item.amount)) ? [i] : [],
   );
   if (idx.length !== 1) return null;
   return { target: { type: "worksheet-line", store: m[1], periodStart: m[2], index: idx[0] }, fields: ["amount", "date", "invoice", "adjustment"], resultKeys };
@@ -246,7 +247,7 @@ export function correctionsForItem(item: PairItem, corrections: Correction[], da
     if (item.kind === "transfer") return item.id === pos;
     if (item.kind === "other-store-line") return item.id === `R|${pos}`;
     const kind = LINE_KIND[item.kind];
-    return item.side === "left" && !!kind && line.kind === kind && item.id.startsWith(`L|${t.store}|${t.periodStart}|`) && item.invoice === line.invoice;
+    return item.side === "left" && !!kind && line.kind === kind && item.id.startsWith(`L|${t.store}|${t.periodStart}|`) && invoiceKey(item.invoice) === invoiceKey(line.invoice);
   });
 }
 

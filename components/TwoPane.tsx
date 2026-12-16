@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { CheckResult } from "@/lib/checks";
 import { money } from "@/lib/checks/util";
 import { correctionsForItem, correctionTarget, formatValue, type TargetInfo } from "@/lib/corrections";
+import { PULSE_CHIP, PULSE_TEXT } from "@/lib/invoice-key";
 import type { PairItem, PairStatus, StorePairing } from "@/lib/pairing";
 import { buildRows, isIssueRow, ROW_GROUPS, type PairRow } from "@/lib/rows";
 import { NOTE_MAX, type ReviewPatch } from "@/lib/review";
@@ -144,6 +145,15 @@ export function TwoPane({ pairing, results, progress, onReview, data, correction
               <span className="inline-flex items-center gap-1 border-2 border-black bg-blue-800 px-2 py-0.5 text-sm font-bold text-white">
                 <span aria-hidden="true">✎</span>
                 <span>Corrected</span>
+              </span>
+            )}
+            {it.chips.includes(PULSE_CHIP) && (
+              <span
+                className="inline-flex items-center border-2 border-neutral-600 bg-neutral-200 px-2 py-0.5 text-sm font-bold text-neutral-900"
+                title={PULSE_TEXT}
+              >
+                {PULSE_CHIP}
+                <span className="sr-only">. {PULSE_TEXT}</span>
               </span>
             )}
             <span className="break-words text-base font-bold">{it.label}</span>

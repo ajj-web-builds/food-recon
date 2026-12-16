@@ -2,6 +2,7 @@
 // It only re-arranges what lib/pairing.ts already decided (pair by identifier, status from the engine). It never
 // changes a status or a matching rule.
 import { money } from "./checks/util";
+import { AMBIGUOUS_FLAG } from "./invoice-key";
 import type { ItemKind, PairItem, PairStatus, StorePairing } from "./pairing";
 
 export type RowGroup = "Invoices" | "Credits" | "Transfers" | "Checked inside the worksheet" | "Other lines";
@@ -63,10 +64,11 @@ function shortDate(iso: string): string {
 
 /** One flag per difference between a worksheet line and the counterpart it was paired with. */
 export function differenceFlags(l: PairItem, r: PairItem): string[] {
-  if (l.status !== "mismatch") return [];
+  if (l.status !== "mismatch") return [...l.flags];
   const flags: string[] = [];
   if (l.difference !== null) flags.push(`Amount differs: ${money(l.amount)} vs ${money(r.amount)} (${signed(l.difference)})`);
   if (l.date && r.date && l.date !== r.date) flags.push(`Date differs: ${shortDate(l.date)} vs ${shortDate(r.date)}`);
+  flags.push(...l.flags);
   if (flags.length === 0) flags.push(`Differs: ${l.reasons[0] ?? "the two sides do not agree"}`);
   return flags;
 }
@@ -85,8 +87,12 @@ export function buildRows(pairing: StorePairing): PairRow[] {
       left: l,
       right: r,
       status: l.status,
-      flags: r ? differenceFlags(l, r) : [],
-      placeholderReason: r ? null : (NO_MATCH_RIGHT[l.kind] ?? "No matching record"),
+      flags: r ? differenceFlags(l, r) : [...l.flags],
+      placeholderReason: r
+        ? null
+        : l.flags.some((f) => f.startsWith(AMBIGUOUS_FLAG))
+          ? AMBIGUOUS_FLAG
+          : (NO_MATCH_RIGHT[l.kind] ?? "No matching record"),
     });
   }
   for (const r of pairing.right) {
