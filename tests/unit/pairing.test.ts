@@ -422,3 +422,29 @@ describe("I8-QA: a transfer issue reported under the lower store counts on the o
     expect(p2.summary.flags).toBe(issues.filter((r) => r.status === "Flag").length);
   });
 });
+
+describe("I8-QA: dashboard and store view share one per-store definition", () => {
+  it("QA-5: store groups use the store-view counts; the overall total counts a shared transfer issue once", async () => {
+    const { buildGroups, overall } = await import("@/lib/review");
+    const { emptyProgress } = await import("@/lib/review");
+    const d = data({
+      worksheets: [ws("1001", [BUY("2026-01-08", "1002", 40)]), ws("1002", [SELL("2026-01-08", "1001", -50)])],
+    });
+    const results = runChecks(d);
+    const groups = buildGroups(d, results, emptyProgress());
+    expect(groups).toHaveLength(2);
+    for (const g of groups) {
+      const p = buildPairing(d, results, g.store, g.periodStart);
+      expect(g.flags).toBe(p.summary.flags);
+      expect(g.needsReview).toBe(p.summary.needsReview);
+      expect(g.actionable).toBe(p.viewKeys.length);
+    }
+    const g2 = groups.find((g) => g.store === "1002") as (typeof groups)[number];
+    expect(g2.actionable).toBeGreaterThan(0); // the issue the engine reports under 1001 is on 1002's card too
+    const o = overall(groups, emptyProgress());
+    const union = new Set(groups.flatMap((g) => g.view.map((r) => r.key)));
+    expect(o.actionable).toBe(union.size);
+    expect(o.actionable).toBeLessThanOrEqual(groups.reduce((n, g) => n + g.actionable, 0));
+    expect(o.flags + o.needsReview).toBe(o.actionable);
+  });
+});

@@ -10,7 +10,6 @@ import {
   filterResults,
   groupByType,
   groupStatus,
-  isHandled,
   type Filters,
   type ReviewPatch,
   type StoreGroup,
@@ -206,17 +205,9 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
   const shown = useMemo(() => filterResults(group.results, filters, progress), [group.results, filters, progress]);
   const sections = useMemo(() => groupByType(shown), [shown]);
   const status = groupStatus(group, progress);
-  // Counts for what this store's view shows, which includes transfer issues the engine reports under the other store.
-  const view = useMemo(() => {
-    const byKey = new Map(allResults.map((r) => [r.key, r]));
-    const rs = pairing.viewKeys.map((k) => byKey.get(k)).filter((r): r is CheckResult => !!r);
-    return {
-      flags: rs.filter((r) => r.status === "Flag").length,
-      needsReview: rs.filter((r) => r.status === "Needs review").length,
-      actionable: rs.length,
-      handled: rs.filter((r) => isHandled(progress, r.key)).length,
-    };
-  }, [pairing, allResults, progress]);
+  // The same per-store counts as the dashboard card (buildGroups): what this store's view shows, including transfer
+  // issues the engine reports under the other store.
+  const view = { flags: group.flags, needsReview: group.needsReview, actionable: group.actionable, handled: group.handled };
   const prev = groups[index - 1];
   const next = groups[index + 1];
   const set = (p: Partial<Filters>) => setFilters((f) => ({ ...f, ...p }));
