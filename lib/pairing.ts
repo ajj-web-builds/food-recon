@@ -263,17 +263,20 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       const inv = g.first.invoice;
       const rs = wsResults.filter((r) => r.checkType === "Food invoices" && invoiceKey(r.invoice) === key && r.code !== "MISSING_FROM_WORKSHEET");
       claim(rs);
-      const cands = sccKeys.get(key) ?? ((otherKeys.get(key) ?? []).length > 1 ? otherKeys.get(key) ?? [] : []);
+      const sccCands = sccKeys.get(key) ?? [];
+      const otherCands = otherKeys.get(key) ?? [];
+      // Ambiguity is judged on completed orders when there are any, otherwise on not-complete ones.
+      const cands: { invoice: string }[] = sccCands.length > 0 ? sccCands : otherCands;
       const ambiguous = cands.length > 1;
-      const scc = ambiguous ? undefined : cands[0];
-      const notComplete = otherKeys.get(key)?.[0];
+      const scc = ambiguous ? undefined : sccCands[0];
+      const notComplete = otherCands[0];
       const codes = new Set(rs.map((r) => r.code));
       const flags: string[] = [];
       let status: PairStatus = "matched";
       let missingFrom: string | null = null;
       if (ambiguous) {
         status = "mismatch";
-        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${cands.map((c: { invoice: string }) => c.invoice).sort().join(" and ")}`);
+        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${cands.map((c) => c.invoice).sort().join(" and ")}`);
       } else if (codes.has("NOT_IN_SCC")) {
         status = hasOrders ? "not-found" : "no-data";
         missingFrom = hasOrders ? "Not found in SCC invoices" : "No SCC data loaded";
