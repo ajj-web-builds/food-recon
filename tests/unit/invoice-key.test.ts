@@ -105,11 +105,15 @@ describe("I10 invoice key", () => {
     expect(row.left?.chips).toEqual(["PULSE 4.0"]);
     expect(row.status).toBe("matched");
     expect(row.flags).toEqual([]);
-    const p = buildPairing(d, runChecks(d), "1001");
-    expect(p.summary.flags).toBe(0);
-    expect(p.summary.needsReview).toBe(0);
-    // A full id gets no chip.
+    // The fixture worksheet always carries beverage week flags (BEV_MISSING), so compare with the same data entered
+    // with the full id: the digits-only entry must add no flags and no review items.
     const full = data({ worksheets: [ws([FD("MN0473528")])], orders: [order("MN0473528")], invoices: [pdf("MN0473528")] });
+    const p = buildPairing(d, runChecks(d), "1001");
+    const base = buildPairing(full, runChecks(full), "1001");
+    expect(p.summary.flags).toBe(base.summary.flags);
+    expect(p.summary.needsReview).toBe(base.summary.needsReview);
+    expect(runChecks(d).filter((r) => r.checkType === "Food invoices" && r.code !== "MATCHED")).toEqual([]);
+    // A full id gets no chip.
     expect(rowsOf(full)[0].left?.chips).toEqual([]);
   });
 
