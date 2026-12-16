@@ -5,6 +5,7 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 ## [Unreleased]
 
 ### Added
+- Phase 3 of 3 (issue #8): bold row bands and tint (thick left band, icon and text; corrected rows get a blue border and the "Corrected" badge), progress meters of issues left per store and overall (`role="progressbar"`), e2e tests `R-AC-1` to `R-AC-12` and updated `I7-` tests for the row layout, ACCEPTANCE rows for issue #8, SPEC P-3a and ADR-0008. The AC-12 unit test now asserts transfer flags only (the fixture also has beverage-week flags).
 - Corrections, live re-matching and corrections log (issue #8, AC-11 to AC-13): a DM can correct a line's amount, date, ID/invoice or transfer counterpart store, or mark a known adjustment, with a required reason. Corrections are overrides applied to the parsed data before the checks and pairing (`lib/corrections.ts`), so every store's view, counts and flags re-match at once; the original shows struck through with a "Corrected" badge. They are saved with the session (autosave, JSON export/import; `SESSION_VERSION` stays 1, old sessions load) and listed in a per-store and whole-session log with Undo. Reviewed, Resolved and known-adjustment rows drop out of "Issues only". Source files are never changed. Unit tests `tests/unit/corrections.test.ts`.
 
 ### Changed
