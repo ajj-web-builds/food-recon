@@ -3,7 +3,7 @@
 // same line, so this layer can never disagree with the engine on matched vs not matched. It only adds the
 // counterpart (what the line was compared with) and a plain-English "missing from" label.
 import type { CheckResult, CheckStatus } from "./checks";
-import { byKey, sccInvoices } from "./checks/food";
+import { byKey as groupByInvoiceKey, sccInvoices } from "./checks/food";
 import { inPeriod, money } from "./checks/util";
 import { AMBIGUOUS_FLAG, PULSE_CHIP, hasNoLetters, invoiceKey, invoicePrefix, prefixFlag } from "./invoice-key";
 import type { SessionData, Worksheet, WorksheetLine } from "./types";
@@ -249,8 +249,8 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
 
     // Food invoices: one left item per invoice (duplicates are folded into it).
     const { complete, other } = sccInvoices(store, data);
-    const sccKeys = byKey(complete);
-    const otherKeys = byKey(other);
+    const sccKeys = groupByInvoiceKey(complete);
+    const otherKeys = groupByInvoiceKey(other);
     // Keyed by the invoice key (issue #10), so an entry without letters pairs with the full SCC id.
     const food = new Map<string, { first: WorksheetLine; total: number; count: number }>();
     for (const l of ws.lines) {
@@ -273,7 +273,7 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       let missingFrom: string | null = null;
       if (ambiguous) {
         status = "mismatch";
-        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${cands.map((c) => c.invoice).sort().join(" and ")}`);
+        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${cands.map((c: { invoice: string }) => c.invoice).sort().join(" and ")}`);
       } else if (codes.has("NOT_IN_SCC")) {
         status = hasOrders ? "not-found" : "no-data";
         missingFrom = hasOrders ? "Not found in SCC invoices" : "No SCC data loaded";
