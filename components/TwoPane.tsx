@@ -141,7 +141,8 @@ export function TwoPane({ pairing, results, progress, onReview, data, correction
             <Chip it={it} />
             {fixes.some((c) => c.field !== "adjustment") && (
               <span className="inline-flex items-center gap-1 border-2 border-black bg-blue-800 px-2 py-0.5 text-sm font-bold text-white">
-                <span aria-hidden="true">✎</span>Corrected
+                <span aria-hidden="true">✎</span>
+                <span>Corrected</span>
               </span>
             )}
             <span className="break-words text-base font-bold">{it.label}</span>
@@ -159,8 +160,12 @@ export function TwoPane({ pairing, results, progress, onReview, data, correction
           {isAdjusted && <span className="text-base font-bold">Known adjustment</span>}
         </button>
         {info && editing !== it.id && (
-          <div className="border-t-2 border-black bg-neutral-100 px-3 py-1">
-            <button type="button" className={btnPlain} onClick={() => setEditing(it.id)}>
+          <div className="flex justify-end border-t border-neutral-400 px-2">
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center gap-1 px-2 text-sm font-semibold text-blue-900 underline decoration-1 underline-offset-2 hover:bg-yellow-100"
+              onClick={() => setEditing(it.id)}
+            >
               Correct<span className="sr-only"> {it.label}</span>
             </button>
           </div>
@@ -278,7 +283,7 @@ export function TwoPane({ pairing, results, progress, onReview, data, correction
       <p className="mt-1 text-sm text-black">Select a line to highlight its partner on the other side. Esc clears.</p>
 
       {/* Column headings sit above the rows on desktop; on mobile each row is a stacked card. */}
-      <div className="mt-3 hidden gap-2 md:grid md:grid-cols-2">
+      <div className="sr-only md:not-sr-only md:mt-3 md:grid md:grid-cols-2 md:gap-2">
         <h3 className="text-xl font-extrabold">Store {pairing.store} worksheet</h3>
         <h3 className="text-xl font-extrabold">Everything else for this store</h3>
       </div>

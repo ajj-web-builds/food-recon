@@ -85,6 +85,9 @@ export interface StorePairing {
   left: PairItem[];
   right: PairItem[];
   summary: PairingSummary;
+  /** Keys of the non-Matched engine results this store's view shows: its own, plus transfer results the engine
+   * reports under the other store but that appear here as a line. Used for the header and the progress meter. */
+  viewKeys: string[];
 }
 
 // ---- helpers ----
@@ -444,13 +447,18 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
 
   const own = (r: CheckResult) => r.store === store && periods.has(r.periodStart);
   const byKey = new Map(results.map((r) => [r.key, r]));
-  const flagKeys = new Set<string>();
+  // Results this view shows: the store's own, plus any result its lines point at (a transfer issue the engine
+  // reports under the lower-numbered store still appears as a row on the other store).
+  const viewed = new Map<string, CheckResult>();
+  for (const r of results) if (own(r)) viewed.set(r.key, r);
   for (const it of [...left, ...right]) {
     for (const k of it.resultKeys) {
       const r = byKey.get(k);
-      if (r && own(r) && r.status === "Flag") flagKeys.add(k);
+      if (r) viewed.set(k, r);
     }
   }
+  const viewList = [...viewed.values()].filter((r) => r.status !== "Matched");
+  const flagKeys = new Set(viewList.filter((r) => r.status === "Flag").map((r) => r.key));
   const count = (items: PairItem[], s: PairStatus) => items.filter((i) => i.status === s).length;
   return {
     store,
@@ -465,9 +473,10 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       // Same definition as the store header's "to review": the engine's Needs review results for this store and
       // period(s). Counting the engine's results directly keeps the bar and the header equal for every line type,
       // including no-data transfers and cash lines, which the pairing classes as "checked inside the worksheet" (AC-5).
-      needsReview: results.filter((r) => own(r) && r.status === "Needs review").length,
+      needsReview: viewList.filter((r) => r.status === "Needs review").length,
       checkedInside: count(left, "checked-inside-worksheet"),
       flags: flagKeys.size,
     },
+    viewKeys: viewList.map((r) => r.key),
   };
 }

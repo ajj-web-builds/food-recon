@@ -25,13 +25,13 @@ async function uploadAll(page: Page) {
   await page.getByRole("region", { name: "SCC data" }).locator('input[type="file"]').setInputFiles(SCC);
   // Wait for every SCC file to be read, or the first results would have no SCC data.
   await expect(page.getByRole("region", { name: "SCC data" }).getByRole("listitem")).toHaveCount(10, { timeout: 60_000 });
-  await expect(page.getByRole("button", { name: /Store 1001/ })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: /Store 1002/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Store 1001/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: /^Store 1002/ })).toBeVisible();
   await expect(page.getByText("Reading files…")).toHaveCount(0, { timeout: 60_000 });
 }
 
 // Opens a store and switches to the "By check" tab (the default tab is "Side by side"; full e2e for it comes later).
-async function openStore(page: Page, name: RegExp = /Store 1001/) {
+async function openStore(page: Page, name: RegExp = /^Store 1001/) {
   await page.getByRole("button", { name }).click();
   await page.getByRole("tab", { name: "By check" }).click();
 }
@@ -151,14 +151,14 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "Delete all local data" }).click();
       // Delete is async; importing before the empty state shows lets the late clear wipe the import.
       await expect(page.getByText("No stores yet")).toBeVisible();
-      await expect(page.getByRole("button", { name: /Store 1001/ })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^Store 1001/ })).toHaveCount(0);
       await page.getByLabel("Import session (JSON)").setInputFiles(jsonPath);
-      await expect(page.getByRole("button", { name: /Store 1001/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Store 1001/ })).toBeVisible();
       await expect(page.getByRole("button", { name: "Save session" })).toBeEnabled();
       await page.getByRole("button", { name: "Save session" }).click();
       await expect(page.getByRole("button", { name: "Load session Saved session" })).toBeVisible();
       await page.getByRole("button", { name: "Load session Saved session" }).click();
-      await expect(page.getByRole("button", { name: /Store 1001/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Store 1001/ })).toBeVisible();
     });
 
     test("AC-34: review state, notes and Done persist across store switches and reload", async ({ page }) => {
@@ -203,7 +203,7 @@ for (const width of [390, 1280]) {
     const rw = (page: Page, name: RegExp) => page.locator('[role="group"][data-row-status]').and(page.getByRole("group", { name })).first();
     const cellBtns = (r: ReturnType<typeof rw>) => r.locator("button[aria-pressed]");
     const itemOf = (btn: ReturnType<typeof cellBtns>) => btn.locator("xpath=..");
-    const openSide = async (page: Page, name: RegExp = /Store 1001/) => {
+    const openSide = async (page: Page, name: RegExp = /^Store 1001/) => {
       await page.getByRole("button", { name }).click();
       await expect(page.getByRole("tab", { name: "Side by side" })).toHaveAttribute("aria-selected", "true");
       await expect(page.getByRole("heading", { level: 3, name: /worksheet$/ }).first()).toBeAttached();
@@ -276,7 +276,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole("button", { name: /Store 1002 worksheet: transfer/ }).first()).toBeVisible();
       // The same transfer shows on store 1002's own worksheet too.
       await page.getByRole("button", { name: /All stores/ }).click();
-      await openSide(page, /Store 1002/);
+      await openSide(page, /^Store 1002/);
       await expect(page.getByRole("button", { name: /Transfer/ }).first()).toBeVisible();
     });
 
@@ -459,7 +459,7 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "Delete all local data" }).click();
       await expect(page.getByText("No stores yet")).toBeVisible();
       await page.getByLabel("Import session (JSON)").setInputFiles(jsonPath);
-      await expect(page.getByRole("button", { name: /Store 1001/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Store 1001/ })).toBeVisible();
       await page.getByText(/Corrections log \(whole session\)/).click();
       await expect(page.getByText("Reason: Typo on the worksheet")).toBeVisible();
       await openSide(page);
@@ -483,7 +483,7 @@ for (const width of [390, 1280]) {
     test("R-AC-11: fixing a transfer on store 1001 changes store 1002's row and counts", async ({ page }) => {
       await uploadAll(page);
       // Store 1002 first: its sell line for 1001 does not agree with 1001's buy line (wrong sign).
-      await openSide(page, /Store 1002/);
+      await openSide(page, /^Store 1002/);
       const theirs = rw(page, /Transfer out \(Sell\) with store 1001/);
       await expect(theirs).toHaveAttribute("data-row-status", "mismatch");
       const bar = page.getByRole("group", { name: "Side by side summary" }).getByRole("listitem").filter({ hasText: "Amount differs" });
@@ -491,11 +491,11 @@ for (const width of [390, 1280]) {
       const leftBefore = await meterLeft(page, /Store 1002/);
 
       await page.getByRole("button", { name: /All stores/ }).click();
-      await openSide(page, /Store 1001/);
+      await openSide(page, /^Store 1001/);
       await correctAmount(page, /Transfer in \(Buy\) with store 1002/, "40", "Entered with the wrong sign");
 
       await page.getByRole("button", { name: /All stores/ }).click();
-      await openSide(page, /Store 1002/);
+      await openSide(page, /^Store 1002/);
       await expect(rw(page, /Transfer out \(Sell\) with store 1001/)).toHaveAttribute("data-row-status", "matched");
       expect((await bar.innerText()).trim()).not.toBe(before);
       expect((await meterLeft(page, /Store 1002/)).left).toBeLessThan(leftBefore.left);

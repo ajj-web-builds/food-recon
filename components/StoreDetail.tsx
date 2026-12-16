@@ -10,6 +10,7 @@ import {
   filterResults,
   groupByType,
   groupStatus,
+  isHandled,
   type Filters,
   type ReviewPatch,
   type StoreGroup,
@@ -205,6 +206,17 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
   const shown = useMemo(() => filterResults(group.results, filters, progress), [group.results, filters, progress]);
   const sections = useMemo(() => groupByType(shown), [shown]);
   const status = groupStatus(group, progress);
+  // Counts for what this store's view shows, which includes transfer issues the engine reports under the other store.
+  const view = useMemo(() => {
+    const byKey = new Map(allResults.map((r) => [r.key, r]));
+    const rs = pairing.viewKeys.map((k) => byKey.get(k)).filter((r): r is CheckResult => !!r);
+    return {
+      flags: rs.filter((r) => r.status === "Flag").length,
+      needsReview: rs.filter((r) => r.status === "Needs review").length,
+      actionable: rs.length,
+      handled: rs.filter((r) => isHandled(progress, r.key)).length,
+    };
+  }, [pairing, allResults, progress]);
   const prev = groups[index - 1];
   const next = groups[index + 1];
   const set = (p: Partial<Filters>) => setFilters((f) => ({ ...f, ...p }));
@@ -231,7 +243,7 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
         </div>
         <p className="text-base">{fmtPeriod(group.periodStart, group.periodEnd)}</p>
         <p className="mt-1 text-base font-bold">
-          {plural(group.flags, "flag")}, {group.needsReview} to review, {group.matched} matched, {group.handled} of {group.actionable}{" "}
+          {plural(view.flags, "flag")}, {view.needsReview} to review, {group.matched} matched, {view.handled} of {view.actionable}{" "}
           handled
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -282,7 +294,7 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
       </details>
 
       <div className="mt-3 border-2 border-black bg-white p-3 text-black">
-        <ProgressMeter label={`Store ${group.store}`} handled={group.handled} actionable={group.actionable} />
+        <ProgressMeter label={`Store ${group.store}`} handled={view.handled} actionable={view.actionable} />
       </div>
 
       <CorrectionsLog title={`Corrections for store ${group.store}`} corrections={logForStore(corrections, group.store)} onUndo={onUndo} />

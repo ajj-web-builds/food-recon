@@ -398,3 +398,20 @@ describe("I8-AC-5: Needs review count matches the store header", () => {
     expect(p.summary.needsReview).toBe(headerToReview);
   });
 });
+
+describe("I8-QA: a transfer issue reported under the lower store counts on the other store's view", () => {
+  it("QA-4: the counterpart store's view keys and flags include the transfer issue it shows", () => {
+    const d = data({
+      worksheets: [
+        ws("1001", [BUY("2026-01-08", "1002", 40)]),
+        ws("1002", [SELL("2026-01-08", "1001", -50)]),
+      ],
+    });
+    const { results, p: p2 } = pair(d, "1002");
+    const shown = new Set([...p2.left, ...p2.right].flatMap((i) => i.resultKeys));
+    const issues = results.filter((r) => shown.has(r.key) && r.status !== "Matched");
+    expect(issues.length).toBeGreaterThan(0);
+    for (const r of issues) expect(p2.viewKeys).toContain(r.key);
+    expect(p2.summary.flags).toBe(issues.filter((r) => r.status === "Flag").length);
+  });
+});
