@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { runChecks } from "@/lib/checks";
+import { runChecks, type CheckResult } from "@/lib/checks";
 import { parseFile } from "@/lib/parse/detect";
 import { buildPairing, type PairItem, type StorePairing } from "@/lib/pairing";
 import type {
-  CheckResult, CreditItemRow, CreditRequestRow, FoodLineKind, InvoicePdf, OrderRow, SessionData, Worksheet, WorksheetLine,
+  CreditItemRow, CreditRequestRow, FoodLineKind, InvoicePdf, OrderRow, SessionData, Worksheet, WorksheetLine,
 } from "@/lib/types";
 
 // Synthetic data only: stores 1001-1003, invoices like MN0000101.
