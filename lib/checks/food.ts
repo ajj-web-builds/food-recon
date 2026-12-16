@@ -64,7 +64,8 @@ export function checkFood(ws: Worksheet, data: SessionData): CheckResult[] {
     const first = lines[0];
     const invoice = first.invoice;
     const total = lineSum(lines);
-    const candidates = sccKeys.get(key) ?? [];
+    // With no complete order, several not-complete orders under one key are just as ambiguous.
+    const candidates = sccKeys.get(key) ?? (otherKeys.get(key) ?? []).filter((_, __, a) => a.length > 1);
     if (candidates.length > 1) {
       const ids = candidates.map((c) => c.invoice).sort();
       out.push(result(ws, T, SRC, {
@@ -84,6 +85,16 @@ export function checkFood(ws: Worksheet, data: SessionData): CheckResult[] {
           status: "Needs review", code: "ORDER_NOT_COMPLETE", invoice, date: first.date, worksheetAmount: total,
           reason: `SCC lists this order with status "${o.orderStatus}", not Complete. Confirm it was delivered.`,
         }));
+        // The prefix is compared whatever the order status is.
+        const oPrefix = invoicePrefix(o.invoice);
+        const oBad = lines.map((l) => invoicePrefix(l.invoice)).find((p) => p !== null && oPrefix !== null && p !== oPrefix) ?? null;
+        if (oBad && oPrefix) {
+          out.push(result(ws, T, SRC, {
+            status: "Flag", code: "PREFIX_DIFFERS", invoice, date: first.date, worksheetAmount: total, sourceAmount: null,
+            reason: `${prefixFlag(oBad, oPrefix)}. Worksheet ${invoice} was paired with SCC ${o.invoice} on its number.`,
+            details: [`Worksheet: ${invoice}`, `SCC: ${o.invoice}`],
+          }));
+        }
         continue;
       }
       const near = unmatchedScc

@@ -133,4 +133,55 @@ describe("I10 invoice key", () => {
     expect(rows[0].flags[0]).toBe("Ambiguous invoice number: 0473528 matches MN0473528 and MX0473528");
     expect(rows[0].status).toBe("mismatch");
   });
+
+  const creditItem = (id: string, amt: number, status = "Issued"): CreditItemRow => ({
+    status, approvedQty: 1, crQty: 1, approvedAmt: amt, creditInvoiceNo: id, itemDescription: "Item",
+    item: "X", uom: "EA", creditType: "", estCrAmt: amt, totalQty: 1, estTax: 0, unitPrice: amt, openQty: 0,
+  });
+  const creditRows = (d: SessionData) => buildRows(buildPairing(d, runChecks(d), "1001")).filter((r) => r.group === "Credits");
+
+  it("AC-I4: two credit ids with the same key are ambiguous, not summed, and not paired", () => {
+    const d = data({
+      worksheets: [ws([line("credit-memo", "2026-01-09", "0000201", -100)])],
+      creditItems: [[creditItem("MN0000201", 40), creditItem("MX0000201", 60)]],
+    });
+    const res = runChecks(d).filter((r) => r.checkType === "Credits");
+    expect(res.map((r) => r.code)).toEqual(["AMBIGUOUS_INVOICE"]);
+    expect(res[0].status).toBe("Flag");
+    expect(res[0].details).toEqual(["Candidate: MN0000201", "Candidate: MX0000201"]);
+    const rows = creditRows(d).filter((r) => r.left);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].right).toBeNull();
+    expect(rows[0].placeholderReason).toBe("Ambiguous invoice number");
+    expect(rows[0].flags[0]).toBe("Ambiguous invoice number: 0000201 matches MN0000201 and MX0000201");
+    expect(rows[0].status).toBe("mismatch");
+  });
+
+  it("AC-I2: a credit prefix difference is reported even when no item is Issued", () => {
+    const d = data({
+      worksheets: [ws([line("credit-memo", "2026-01-09", "MX0000201", -95)])],
+      creditItems: [[creditItem("MN0000201", 95, "Pending")]],
+    });
+    const res = runChecks(d).filter((r) => r.checkType === "Credits");
+    expect(res.map((r) => r.code).sort()).toEqual(["CREDIT_NOT_ISSUED", "PREFIX_DIFFERS"]);
+    const row = creditRows(d).find((r) => r.left);
+    expect(row?.flags).toContain("Prefix differs: MX vs MN");
+    expect(row?.right?.invoice).toBe("MN0000201");
+  });
+
+  it("AC-I2: a food prefix difference is reported even when the SCC order is not Complete", () => {
+    const d = data({ worksheets: [ws([FD("MX0473528")])], orders: [{ ...order("MN0473528"), orderStatus: "Processing" }] });
+    const res = runChecks(d).filter((r) => r.checkType === "Food invoices");
+    expect(res.map((r) => r.code).sort()).toEqual(["ORDER_NOT_COMPLETE", "PREFIX_DIFFERS"]);
+    expect(rowsOf(d)[0].flags).toContain("Prefix differs: MX vs MN");
+  });
+
+  it("AC-I4: two not-complete orders sharing a key are ambiguous too", () => {
+    const d = data({
+      worksheets: [ws([FD("0473528")])],
+      orders: [{ ...order("MN0473528"), orderStatus: "Processing" }, { ...order("MX0473528"), orderStatus: "Processing" }],
+    });
+    const res = runChecks(d).filter((r) => r.checkType === "Food invoices");
+    expect(res.map((r) => r.code)).toEqual(["AMBIGUOUS_INVOICE"]);
+  });
 });

@@ -263,7 +263,7 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       const inv = g.first.invoice;
       const rs = wsResults.filter((r) => r.checkType === "Food invoices" && invoiceKey(r.invoice) === key && r.code !== "MISSING_FROM_WORKSHEET");
       claim(rs);
-      const cands = sccKeys.get(key) ?? [];
+      const cands = sccKeys.get(key) ?? ((otherKeys.get(key) ?? []).length > 1 ? otherKeys.get(key) ?? [] : []);
       const ambiguous = cands.length > 1;
       const scc = ambiguous ? undefined : cands[0];
       const notComplete = otherKeys.get(key)?.[0];
@@ -281,7 +281,7 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       else if (codes.has("NEEDS_PDF") || codes.has("ORDER_NOT_COMPLETE")) status = "needs-review";
       if (codes.has("PREFIX_DIFFERS")) {
         status = "mismatch";
-        const sccP = invoicePrefix(scc?.invoice ?? "") ?? "";
+        const sccP = invoicePrefix(scc?.invoice ?? notComplete?.invoice ?? "") ?? "";
         const entered = ws.lines.filter((l) => l.kind === "food-delivery" && invoiceKey(l.invoice) === key).map((l) => invoicePrefix(l.invoice));
         flags.push(prefixFlag(entered.find((p) => p !== null && p !== sccP) ?? "", sccP));
       }
@@ -349,6 +349,11 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
         const sccP = invoicePrefix(data.creditItems.flat().find((r) => invoiceKey(r.creditInvoiceNo) === mkey)?.creditInvoiceNo ?? "") ?? "";
         const entered = ws.lines.filter((l) => l.kind === "credit-memo" && invoiceKey(l.invoice) === mkey).map((l) => invoicePrefix(l.invoice));
         flags.push(prefixFlag(entered.find((p) => p !== null && p !== sccP) ?? "", sccP));
+      }
+      if (code === "AMBIGUOUS_INVOICE") {
+        status = "mismatch";
+        const ids = [...new Set(data.creditItems.flat().filter((r) => invoiceKey(r.creditInvoiceNo) === mkey).map((r) => r.creditInvoiceNo.trim().toUpperCase()))].sort();
+        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${ids.join(" and ")}`);
       }
       const found = code === "MATCHED" || code === "CREDIT_AMOUNT_DIFFERS" || code === "CREDIT_NOT_ISSUED";
       // The right cell shows the full SCC id (issue #10 AC-I5).

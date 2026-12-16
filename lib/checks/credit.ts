@@ -1,5 +1,5 @@
 import type { CreditItemRow, CreditRequestRow, SessionData, Worksheet } from "../types";
-import { invoiceKey, invoicePrefix, prefixFlag } from "../invoice-key";
+import { AMBIGUOUS_FLAG, invoiceKey, invoicePrefix, prefixFlag } from "../invoice-key";
 import { normalizeStore, round2 } from "../util";
 import type { CheckOptions, CheckResult } from "./types";
 import { diff, inPeriod, money, result, withinTolerance } from "./util";
@@ -58,25 +58,37 @@ export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOption
       }));
       continue;
     }
+    // Distinct full credit ids sharing one key are ambiguous: do not sum them or pair with either (AC-I4).
+    const ids = [...new Set(rows.map((r) => r.creditInvoiceNo.trim().toUpperCase()))].sort();
+    if (ids.length > 1) {
+      out.push(result(ws, T, SRC, {
+        status: "Flag", code: "AMBIGUOUS_INVOICE", invoice, date, worksheetAmount: total,
+        reason: `${AMBIGUOUS_FLAG}: ${invoice} matches ${ids.join(" and ")} in SCC credits, so it was not paired automatically.`,
+        details: ids.map((id) => `Candidate: ${id}`),
+      }));
+      continue;
+    }
+    const sccId = rows[0].creditInvoiceNo;
+    const sccPrefix = invoicePrefix(sccId);
+    const badPrefix = lines.map((l) => invoicePrefix(l.invoice)).find((p) => p !== null && sccPrefix !== null && p !== sccPrefix) ?? null;
+    const prefixResult = (sourceAmount: number | null) =>
+      out.push(result(ws, T, SRC, {
+        status: "Flag", code: "PREFIX_DIFFERS", invoice, date, worksheetAmount: total, sourceAmount, difference: 0,
+        reason: `${prefixFlag(badPrefix ?? "", sccPrefix ?? "")}. Worksheet ${invoice} was paired with SCC ${sccId} on its number.`,
+      }));
     const issued = rows.filter((r) => isIssued(r.status));
     if (issued.length === 0) {
       out.push(result(ws, T, SRC, {
         status: "Needs review", code: "CREDIT_NOT_ISSUED", invoice, date, worksheetAmount: total,
         reason: "No items on this credit are in Issued status, so there is no approved amount to compare.",
       }));
+      // The prefix is compared whatever the issue status is.
+      if (badPrefix) prefixResult(null);
       continue;
     }
     const all = round2(issued.reduce((s, r) => s + (r.approvedAmt ?? 0), 0));
     const noFee = round2(issued.filter((r) => !isFee(r)).reduce((s, r) => s + (r.approvedAmt ?? 0), 0));
     const abs = Math.abs(total);
-    const sccId = rows[0].creditInvoiceNo;
-    const sccPrefix = invoicePrefix(sccId);
-    const badPrefix = lines.map((l) => invoicePrefix(l.invoice)).find((p) => p !== null && sccPrefix !== null && p !== sccPrefix) ?? null;
-    const prefixResult = (sourceAmount: number) =>
-      out.push(result(ws, T, SRC, {
-        status: "Flag", code: "PREFIX_DIFFERS", invoice, date, worksheetAmount: total, sourceAmount, difference: 0,
-        reason: `${prefixFlag(badPrefix ?? "", sccPrefix ?? "")}. Worksheet ${invoice} was paired with SCC ${sccId} on its number.`,
-      }));
     if (withinTolerance(abs, all) || withinTolerance(abs, noFee)) {
       const viaAll = withinTolerance(abs, all);
       if (badPrefix) prefixResult(viaAll ? all : noFee);
