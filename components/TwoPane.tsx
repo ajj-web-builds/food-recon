@@ -144,12 +144,18 @@ export function TwoPane({ pairing, results, progress, onReview }: Props) {
   }
 
   // Dashed box for the side that has no record. Plain text, not focusable, so it is never a keyboard trap.
-  const placeholder = (reason: string | null) => (
-    <div className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-1 border-2 border-dashed border-black bg-white p-3 text-black">
-      <span className="text-base font-bold">No matching record</span>
-      {reason && <span className="text-base">{reason}</span>}
-    </div>
-  );
+  // Beverage and cash rows are not a missing match: a neutral box says only that they are checked inside the worksheet.
+  const placeholder = (row: PairRow) =>
+    row.status === "checked-inside-worksheet" ? (
+      <div className="flex min-h-11 min-w-0 flex-1 flex-col justify-center border-2 border-black bg-neutral-100 p-3 text-black">
+        <span className="text-base font-bold">{row.placeholderReason ?? "Checked inside the worksheet"}</span>
+      </div>
+    ) : (
+      <div className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-1 border-2 border-dashed border-black bg-white p-3 text-black">
+        <span className="text-base font-bold">No matching record</span>
+        {row.placeholderReason && <span className="text-base">{row.placeholderReason}</span>}
+      </div>
+    );
 
   const rowName = (r: PairRow) => `${(r.left ?? r.right)?.label ?? "Line"}: worksheet line and its counterpart`;
 
@@ -211,8 +217,8 @@ export function TwoPane({ pairing, results, progress, onReview }: Props) {
               {items.map((r) => (
                 <li key={r.id}>
                   <div role="group" aria-label={rowName(r)} className="grid grid-cols-1 gap-1 md:grid-cols-2 md:gap-2">
-                    <div className="flex min-w-0 flex-col">{r.left ? renderCell(r.left) : placeholder(r.placeholderReason)}</div>
-                    <div className="flex min-w-0 flex-col">{r.right ? renderCell(r.right) : placeholder(r.placeholderReason)}</div>
+                    <div className="flex min-w-0 flex-col">{r.left ? renderCell(r.left) : placeholder(r)}</div>
+                    <div className="flex min-w-0 flex-col">{r.right ? renderCell(r.right) : placeholder(r)}</div>
                     {r.flags.length > 0 && (
                       <ul className="flex flex-col gap-1 border-2 border-black bg-amber-300 p-2 text-base font-bold text-black md:col-span-2">
                         {r.flags.map((f) => (

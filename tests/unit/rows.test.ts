@@ -35,7 +35,7 @@ describe("I8 rows", () => {
       orders: [order("2026-01-06", "MN0000101")],
       invoices: [pdf("MN0000101", "2026-01-06", 1569.01)],
     });
-    const rows = rowsFor(d);
+    const rows = rowsFor(d).filter((r) => r.group === "Invoices");
     expect(rows).toHaveLength(1);
     expect(rows[0].left?.invoice).toBe("MN0000101");
     expect(rows[0].right?.invoice).toBe("MN0000101");
@@ -79,11 +79,12 @@ describe("I8 rows", () => {
       ],
     });
     const pairing = buildPairing(d, runChecks(d), "1001");
-    const rows = buildRows(pairing);
+    const all = buildRows(pairing);
+    const rows = all.filter((r) => r.group === "Transfers");
     expect(rows).toHaveLength(1);
     expect(rows[0].left && rows[0].right).toBeTruthy();
     expect(rows[0].flags).toEqual([]);
-    expect(rows.flatMap((r) => [r.left, r.right]).filter(Boolean)).toHaveLength(pairing.left.length + pairing.right.length);
+    expect(all.flatMap((r) => [r.left, r.right]).filter(Boolean)).toHaveLength(pairing.left.length + pairing.right.length);
   });
 
   it("AC-4: Issues only drops Matched and Checked inside the worksheet rows", () => {
@@ -95,5 +96,15 @@ describe("I8 rows", () => {
     const rows = rowsFor(d);
     expect(rows.find((r) => r.left?.invoice === "MN0000101")?.status).toBe("matched");
     expect(rows.filter(isIssueRow).map((r) => r.left?.invoice)).toEqual(["MN0000999"]);
+  });
+});
+
+describe("I8 rows: checked-inside placeholder", () => {
+  it("AC-3: a cash row's right side says only 'Checked inside the worksheet'", () => {
+    const d = data({ worksheets: [ws("1001", [line("food-cash", "2026-01-09", "", 25)])] });
+    const r = rowsFor(d).find((x) => x.left?.kind === "cash");
+    expect(r?.right).toBeNull();
+    expect(r?.status).toBe("checked-inside-worksheet");
+    expect(r?.placeholderReason).toBe("Checked inside the worksheet");
   });
 });

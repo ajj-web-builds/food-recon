@@ -462,10 +462,10 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       notFound: count(left, "not-found"),
       notOnWorksheet: count(right, "not-on-worksheet"),
       noData: count(left, "no-data"),
-      // Same definition as the store header's "to review" (the engine's Needs review): the engine cannot decide a
-      // no-data line, so it counts here too, as does an unpaired right item the engine could not decide (AC-5).
-      needsReview:
-        count(left, "needs-review") + left.filter((i) => i.status === "no-data" && i.engineStatus === "Needs review").length + right.filter((i) => i.status === "needs-review" && i.partnerId === null).length,
+      // Same definition as the store header's "to review": the engine's Needs review results for this store and
+      // period(s). Counting the engine's results directly keeps the bar and the header equal for every line type,
+      // including no-data transfers and cash lines, which the pairing classes as "checked inside the worksheet" (AC-5).
+      needsReview: results.filter((r) => own(r) && r.status === "Needs review").length,
       checkedInside: count(left, "checked-inside-worksheet"),
       flags: flagKeys.size,
     },

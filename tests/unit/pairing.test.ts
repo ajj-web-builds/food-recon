@@ -383,7 +383,18 @@ describe("I8-AC-5: Needs review count matches the store header", () => {
     const { results, p } = pair(d, "1001");
     const headerToReview = results.filter((r) => r.store === "1001" && r.status === "Needs review").length;
     expect(headerToReview).toBe(2);
-    expect(p.left.every((i) => i.status === "no-data")).toBe(true);
+    expect(p.left.filter((i) => i.kind === "transfer").every((i) => i.status === "no-data")).toBe(true);
+    expect(p.summary.needsReview).toBe(headerToReview);
+  });
+
+  it("AC-5: a cash line counts as Needs review in the bar, like the header's to-review figure", () => {
+    const d = data({
+      worksheets: [ws("1001", [SELL("2026-01-08", "1003", -100), line("food-cash", "2026-01-09", "", 25)])],
+    });
+    const { results, p } = pair(d, "1001");
+    const headerToReview = results.filter((r) => r.store === "1001" && r.status === "Needs review").length;
+    expect(headerToReview).toBe(2);
+    expect(p.left.find((i) => i.kind === "cash")?.status).toBe("checked-inside-worksheet");
     expect(p.summary.needsReview).toBe(headerToReview);
   });
 });
