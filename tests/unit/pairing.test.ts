@@ -3,9 +3,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { runChecks } from "@/lib/checks";
 import { parseFile } from "@/lib/parse/detect";
-import { buildPairing, type PairItem } from "@/lib/pairing";
+import { buildPairing, type PairItem, type StorePairing } from "@/lib/pairing";
 import type {
-  CreditItemRow, CreditRequestRow, FoodLineKind, InvoicePdf, OrderRow, SessionData, Worksheet, WorksheetLine,
+  CheckResult, CreditItemRow, CreditRequestRow, FoodLineKind, InvoicePdf, OrderRow, SessionData, Worksheet, WorksheetLine,
 } from "@/lib/types";
 
 // Synthetic data only: stores 1001-1003, invoices like MN0000101.
@@ -294,8 +294,15 @@ describe("I7-AC-4: checked inside the worksheet", () => {
   });
 });
 
+// Documented definition (ADR-0008): a store's view counts its own results plus any result one of its rows points at,
+// so a transfer issue the engine reports under the lower store counts on both stores.
+function viewedFlags(results: CheckResult[], p: StorePairing, s: string): number {
+  const keys = new Set([...p.left, ...p.right].flatMap((i) => i.resultKeys));
+  return results.filter((r) => r.status === "Flag" && (r.store === s || keys.has(r.key))).length;
+}
+
 describe("I7-AC-7: summary counts agree with the engine", () => {
-  it("flags equal the engine's flag count for each store (hand-built data)", () => {
+  it("flags equal the flags in the store's view: own results plus transfer results shown on it (hand-built data)", () => {
     const d = data({
       worksheets: [
         ws("1001", [
@@ -312,7 +319,7 @@ describe("I7-AC-7: summary counts agree with the engine", () => {
     const results = runChecks(d);
     for (const s of ["1001", "1002", "1003"]) {
       const p = buildPairing(d, results, s);
-      expect(p.summary.flags).toBe(results.filter((r) => r.store === s && r.status === "Flag").length);
+      expect(p.summary.flags).toBe(viewedFlags(results, p, s));
       const keys = [...p.left, ...p.right].flatMap((i) => i.resultKeys);
       for (const r of results.filter((x) => x.store === s)) expect(keys).toContain(r.key);
     }
@@ -350,12 +357,12 @@ describe("I7-AC-7: the synthetic fixtures (stores 1001 and 1002)", () => {
     return d;
   }
 
-  it("covers every engine result and agrees on flag counts", async () => {
+  it("covers every engine result and flags equal the flags in the store's view (own plus shown transfer results)", async () => {
     const d = await load();
     const results = runChecks(d);
     for (const s of ["1001", "1002"]) {
       const p = buildPairing(d, results, s);
-      expect(p.summary.flags).toBe(results.filter((r) => r.store === s && r.status === "Flag").length);
+      expect(p.summary.flags).toBe(viewedFlags(results, p, s));
       const keys = new Set([...p.left, ...p.right].flatMap((i) => i.resultKeys));
       for (const r of results.filter((x) => x.store === s)) expect(keys.has(r.key)).toBe(true);
     }

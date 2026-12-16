@@ -430,7 +430,7 @@ for (const width of [390, 1280]) {
       // The reason is required.
       await rw(page, INV("MN0000106")).getByRole("button", { name: /^Correct / }).first().click();
       await page.getByRole("button", { name: "Save correction" }).click();
-      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(page.getByRole("alert").filter({ hasText: "Give a reason" })).toBeVisible();
       await page.keyboard.press("Escape");
     });
 
