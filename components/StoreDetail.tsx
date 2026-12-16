@@ -19,7 +19,7 @@ import { logForStore, type TargetInfo } from "@/lib/corrections";
 import type { Correction, CorrectionField, CorrectionValue, ReviewProgress, SessionData, WorksheetSummary } from "@/lib/types";
 import { CorrectionsLog } from "./CorrectionsLog";
 import { TwoPane } from "./TwoPane";
-import { GroupStatusBadge, StatusBadge, btnPlain, fmtDate, fmtPeriod, inputCls, plural } from "./ui";
+import { GroupStatusBadge, StatusBadge, btnPlain, fmtDate, fmtPeriod, inputCls, plural, ProgressMeter } from "./ui";
 
 export type Tab = "side" | "check";
 const TABS: { id: Tab; label: string }[] = [
@@ -280,6 +280,10 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
           ))}
         </dl>
       </details>
+
+      <div className="mt-3 border-2 border-black bg-white p-3 text-black">
+        <ProgressMeter label={`Store ${group.store}`} handled={group.handled} actionable={group.actionable} />
+      </div>
 
       <CorrectionsLog title={`Corrections for store ${group.store}`} corrections={logForStore(corrections, group.store)} onUndo={onUndo} />
 

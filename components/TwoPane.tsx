@@ -40,6 +40,19 @@ function chipText(it: PairItem): string {
   }
 }
 
+// Row band and tint: a thick left band plus a tint; the chip in each cell carries the icon and text, so colour is never alone.
+const BAND: Record<PairStatus, string> = {
+  matched: "border-l-green-800 bg-green-50",
+  mismatch: "border-l-amber-500 bg-amber-50",
+  "not-found": "border-l-red-700 bg-red-50",
+  "not-on-worksheet": "border-l-red-700 bg-red-50",
+  "checked-inside-worksheet": "border-l-neutral-500 bg-neutral-100",
+  "no-data": "border-l-neutral-500 bg-white",
+  "needs-review": "border-l-amber-500 bg-amber-50",
+};
+// A corrected row has its own thick blue border all round, so it never looks like an original match.
+const CORRECTED_BAND = "border-4 border-blue-800 bg-blue-50";
+
 const safeId = (k: string) => k.replace(/[^a-zA-Z0-9]/g, "_");
 
 function Chip({ it }: { it: PairItem }) {
@@ -221,6 +234,8 @@ export function TwoPane({ pairing, results, progress, onReview, data, correction
       </div>
     );
 
+  const isCorrected = (r: PairRow) => [r.left, r.right].some((c) => c && correctionsForItem(c, corrections, data).some((x) => x.field !== "adjustment"));
+
   const rowName = (r: PairRow) => `${(r.left ?? r.right)?.label ?? "Line"}: worksheet line and its counterpart`;
 
   const stat = (n: number, label: string) => (
@@ -280,7 +295,13 @@ export function TwoPane({ pairing, results, progress, onReview, data, correction
             <ul className="flex flex-col gap-3">
               {items.map((r) => (
                 <li key={r.id}>
-                  <div role="group" aria-label={rowName(r)} className="grid grid-cols-1 gap-1 md:grid-cols-2 md:gap-2">
+                  <div
+                    role="group"
+                    aria-label={rowName(r)}
+                    data-row-status={r.status}
+                    data-corrected={isCorrected(r) ? "true" : "false"}
+                    className={`grid grid-cols-1 gap-1 p-2 md:grid-cols-2 md:gap-2 ${isCorrected(r) ? CORRECTED_BAND : `border-2 border-l-[12px] border-black ${BAND[r.status]}`}`}
+                  >
                     <div className="flex min-w-0 flex-col">{r.left ? renderCell(r.left) : placeholder(r)}</div>
                     <div className="flex min-w-0 flex-col">{r.right ? renderCell(r.right) : placeholder(r)}</div>
                     {r.flags.length > 0 && (

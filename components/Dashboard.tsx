@@ -2,7 +2,7 @@
 
 import { groupStatus, type Overall, type StoreGroup } from "@/lib/review";
 import type { ReviewProgress } from "@/lib/types";
-import { GroupStatusBadge, fmtPeriod, plural } from "./ui";
+import { GroupStatusBadge, ProgressMeter, fmtPeriod, plural } from "./ui";
 
 function Tile({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
@@ -27,6 +27,9 @@ export function SummaryStrip({ o }: { o: Overall }) {
         <Tile label="Handled" value={`${o.handled} / ${o.actionable}`} />
         <Tile label="Stores done" value={`${o.done} / ${o.stores}`} />
       </dl>
+      <div className="mt-2 border-2 border-black bg-white p-3 text-black">
+        <ProgressMeter label="All stores" handled={o.handled} actionable={o.actionable} />
+      </div>
     </section>
   );
 }
@@ -58,7 +61,6 @@ export function Dashboard({
       <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {groups.map((g) => {
           const st = groupStatus(g, progress);
-          const pct = g.actionable === 0 ? 100 : Math.round((g.handled / g.actionable) * 100);
           return (
             <li key={g.id}>
               <button
@@ -76,13 +78,10 @@ export function Dashboard({
                   <span>{g.needsReview} to review</span>
                   <span>{g.matched} matched</span>
                 </span>
-                <span className="mt-2 block text-sm">
-                  {g.handled} of {g.actionable} handled
-                </span>
-                <span className="mt-1 block h-3 border-2 border-black bg-white" aria-hidden="true">
-                  <span className="block h-full bg-black" style={{ width: `${pct}%` }} />
-                </span>
               </button>
+              <div className="border-2 border-t-0 border-black bg-white px-4 pb-3 pt-2 text-black">
+                <ProgressMeter label={`Store ${g.store}`} handled={g.handled} actionable={g.actionable} />
+              </div>
             </li>
           );
         })}
