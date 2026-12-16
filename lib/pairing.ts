@@ -462,7 +462,10 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       notFound: count(left, "not-found"),
       notOnWorksheet: count(right, "not-on-worksheet"),
       noData: count(left, "no-data"),
-      needsReview: count(left, "needs-review"),
+      // Same definition as the store header's "to review" (the engine's Needs review): the engine cannot decide a
+      // no-data line, so it counts here too, as does an unpaired right item the engine could not decide (AC-5).
+      needsReview:
+        count(left, "needs-review") + left.filter((i) => i.status === "no-data" && i.engineStatus === "Needs review").length + right.filter((i) => i.status === "needs-review" && i.partnerId === null).length,
       checkedInside: count(left, "checked-inside-worksheet"),
       flags: flagKeys.size,
     },

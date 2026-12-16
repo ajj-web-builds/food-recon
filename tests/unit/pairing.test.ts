@@ -376,3 +376,14 @@ describe("I7-AC-7: the synthetic fixtures (stores 1001 and 1002)", () => {
     expect(t.some((i) => i.status === "matched" && i.resultKeys.some((k) => results.find((r) => r.key === k)?.store === "1001"))).toBe(true);
   });
 });
+
+describe("I8-AC-5: Needs review count matches the store header", () => {
+  it("AC-5: a transfer whose other store is not loaded counts as Needs review", () => {
+    const d = data({ worksheets: [ws("1001", [SELL("2026-01-08", "1003", -100), SELL("2026-01-09", "1003", -50)])] });
+    const { results, p } = pair(d, "1001");
+    const headerToReview = results.filter((r) => r.store === "1001" && r.status === "Needs review").length;
+    expect(headerToReview).toBe(2);
+    expect(p.left.every((i) => i.status === "no-data")).toBe(true);
+    expect(p.summary.needsReview).toBe(headerToReview);
+  });
+});
