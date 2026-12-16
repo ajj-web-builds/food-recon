@@ -1,5 +1,6 @@
 // Pure view-model helpers for the UI: files -> session data, store groups, progress, filters.
 import type { CheckResult, CheckStatus, CheckType } from "./checks";
+import { buildPairing } from "./pairing";
 import type { CreditItemRow, ParsedFile, ReviewProgress, SessionData, Worksheet } from "./types";
 
 export const CHECK_TYPES: CheckType[] = ["Food invoices", "Credits", "Transfers", "Beverage", "Cash", "Worksheet lines"];
@@ -105,14 +106,29 @@ export interface StoreGroup {
   actionable: number;
   /** Actionable results marked reviewed or resolved. */
   handled: number;
+  /** The non-Matched engine results this store's view shows (its own plus transfer issues listed on it). */
+  view: CheckResult[];
 }
 
+/**
+ * One definition of a store's counts, used by the dashboard cards, the store header, the summary bar and the meters:
+ * flags, needs-review and actionable count the non-Matched results the store's view shows (buildPairing's viewKeys).
+ * That is the store's own results plus transfer issues the engine reports under the other store. A transfer issue
+ * shown on both stores counts on both stores; the overall totals count it once (see overall()).
+ */
 export function buildGroups(data: SessionData, results: CheckResult[], progress: ReviewProgress): StoreGroup[] {
+  const byKey = new Map(results.map((r) => [r.key, r]));
   const groups = data.worksheets.map((w): StoreGroup => {
     const rs = results.filter((r) => r.store === w.store && r.periodStart === w.beginDate);
-    const flags = rs.filter((r) => r.status === "Flag").length;
-    const needsReview = rs.filter((r) => r.status === "Needs review").length;
-    const act = rs.filter((r) => r.status !== "Matched");
+    let act = rs.filter((r) => r.status !== "Matched");
+    try {
+      const keys = buildPairing(data, results, w.store, w.beginDate).viewKeys;
+      act = keys.map((k) => byKey.get(k)).filter((r): r is CheckResult => !!r);
+    } catch {
+      // keep the store's own results
+    }
+    const flags = act.filter((r) => r.status === "Flag").length;
+    const needsReview = act.filter((r) => r.status === "Needs review").length;
     return {
       id: groupId(w.store, w.beginDate),
       store: w.store,
@@ -122,9 +138,10 @@ export function buildGroups(data: SessionData, results: CheckResult[], progress:
       results: rs,
       flags,
       needsReview,
-      matched: rs.length - flags - needsReview,
+      matched: rs.filter((r) => r.status === "Matched").length,
       actionable: act.length,
       handled: act.filter((r) => isHandled(progress, r.key)).length,
+      view: act,
     };
   });
   return groups.sort(
@@ -149,16 +166,23 @@ export interface Overall {
   handled: number;
 }
 
+/** Overall totals. Each issue counts once, even when a transfer issue shows on two stores, so the overall figure can be
+ * lower than the sum of the store cards (never higher). */
 export function overall(groups: StoreGroup[], progress: ReviewProgress): Overall {
   const o: Overall = { stores: groups.length, done: 0, checks: 0, flags: 0, needsReview: 0, matched: 0, actionable: 0, handled: 0 };
+  const seen = new Set<string>();
   for (const g of groups) {
     if (progress.storeDone[g.id]) o.done++;
     o.checks += g.results.length;
-    o.flags += g.flags;
-    o.needsReview += g.needsReview;
     o.matched += g.matched;
-    o.actionable += g.actionable;
-    o.handled += g.handled;
+    for (const r of g.view) {
+      if (seen.has(r.key)) continue;
+      seen.add(r.key);
+      o.actionable++;
+      if (r.status === "Flag") o.flags++;
+      else if (r.status === "Needs review") o.needsReview++;
+      if (isHandled(progress, r.key)) o.handled++;
+    }
   }
   return o;
 }

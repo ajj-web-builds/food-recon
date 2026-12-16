@@ -15,9 +15,11 @@ import {
   type StoreGroup,
 } from "@/lib/review";
 import { buildPairing } from "@/lib/pairing";
-import type { ReviewProgress, SessionData, WorksheetSummary } from "@/lib/types";
+import { logForStore, type TargetInfo } from "@/lib/corrections";
+import type { Correction, CorrectionField, CorrectionValue, ReviewProgress, SessionData, WorksheetSummary } from "@/lib/types";
+import { CorrectionsLog } from "./CorrectionsLog";
 import { TwoPane } from "./TwoPane";
-import { GroupStatusBadge, StatusBadge, btnPlain, fmtDate, fmtPeriod, inputCls, plural } from "./ui";
+import { GroupStatusBadge, StatusBadge, btnPlain, fmtDate, fmtPeriod, inputCls, plural, ProgressMeter } from "./ui";
 
 export type Tab = "side" | "check";
 const TABS: { id: Tab; label: string }[] = [
@@ -174,9 +176,14 @@ interface Props {
   onSelect: (index: number) => void;
   onBack: () => void;
   onExportCsv: () => void;
+  corrections: Correction[];
+  /** Ids of corrections that are stale (not applied). */
+  skipped: string[];
+  onCorrect: (info: TargetInfo, field: CorrectionField, value: CorrectionValue, reason: string) => void;
+  onUndo: (id: string) => void;
 }
 
-export function StoreDetail({ data, allResults, groups, index, progress, tab, onTab, onReview, onDone, onSelect, onBack, onExportCsv }: Props) {
+export function StoreDetail({ data, allResults, groups, index, progress, tab, onTab, onReview, onDone, onSelect, onBack, onExportCsv, corrections, skipped, onCorrect, onUndo }: Props) {
   const group = groups[index];
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ side: null, check: null });
   const pairing = useMemo(() => buildPairing(data, allResults, group.store, group.periodStart), [data, allResults, group.store, group.periodStart]);
@@ -200,6 +207,9 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
   const shown = useMemo(() => filterResults(group.results, filters, progress), [group.results, filters, progress]);
   const sections = useMemo(() => groupByType(shown), [shown]);
   const status = groupStatus(group, progress);
+  // The same per-store counts as the dashboard card (buildGroups): what this store's view shows, including transfer
+  // issues the engine reports under the other store.
+  const view = { flags: group.flags, needsReview: group.needsReview, actionable: group.actionable, handled: group.handled };
   const prev = groups[index - 1];
   const next = groups[index + 1];
   const set = (p: Partial<Filters>) => setFilters((f) => ({ ...f, ...p }));
@@ -226,7 +236,7 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
         </div>
         <p className="text-base">{fmtPeriod(group.periodStart, group.periodEnd)}</p>
         <p className="mt-1 text-base font-bold">
-          {plural(group.flags, "flag")}, {group.needsReview} to review, {group.matched} matched, {group.handled} of {group.actionable}{" "}
+          {plural(view.flags, "flag")}, {view.needsReview} to review, {group.matched} matched, {view.handled} of {view.actionable}{" "}
           handled
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -276,6 +286,12 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
         </dl>
       </details>
 
+      <div className="mt-3 border-2 border-black bg-white p-3 text-black">
+        <ProgressMeter label={`Store ${group.store}`} handled={view.handled} actionable={view.actionable} />
+      </div>
+
+      <CorrectionsLog title={`Corrections for store ${group.store}`} corrections={logForStore(corrections, group.store)} skipped={skipped} onUndo={onUndo} />
+
       <div role="tablist" aria-label="Result view" className="mt-3 flex gap-2">
         {TABS.map((t, i) => (
           <button
@@ -300,7 +316,7 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
 
       {tab === "side" && (
         <div role="tabpanel" id="tabpanel-side" aria-labelledby="tab-side" className="mt-3">
-          <TwoPane pairing={pairing} results={allResults} progress={progress} onReview={onReview} />
+          <TwoPane pairing={pairing} results={allResults} progress={progress} onReview={onReview} data={data} corrections={corrections.filter((c) => !skipped.includes(c.id))} onCorrect={onCorrect} />
         </div>
       )}
 

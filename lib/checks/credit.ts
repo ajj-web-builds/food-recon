@@ -1,4 +1,5 @@
 import type { CreditItemRow, CreditRequestRow, SessionData, Worksheet } from "../types";
+import { AMBIGUOUS_FLAG, invoiceKey, invoicePrefix, prefixFlag } from "../invoice-key";
 import { normalizeStore, round2 } from "../util";
 import type { CheckOptions, CheckResult } from "./types";
 import { diff, inPeriod, money, result, withinTolerance } from "./util";
@@ -30,10 +31,16 @@ export function linkCreditItems(
 export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOptions = {}): CheckResult[] {
   const out: CheckResult[] = [];
   const memos = new Map<string, typeof ws.lines>();
-  for (const l of ws.lines) if (l.kind === "credit-memo") memos.set(l.invoice, [...(memos.get(l.invoice) ?? []), l]);
+  // Keyed by the invoice key, so a credit entered without its letters still pairs (AC-I1).
+  for (const l of ws.lines) {
+    if (l.kind !== "credit-memo") continue;
+    const k = invoiceKey(l.invoice);
+    memos.set(k, [...(memos.get(k) ?? []), l]);
+  }
   const allRows = data.creditItems.flat();
 
-  for (const [invoice, lines] of memos) {
+  for (const [key, lines] of memos) {
+    const invoice = lines[0].invoice;
     const total = round2(lines.reduce((s, l) => s + (l.amount ?? 0), 0));
     const date = lines[0].date;
     if (data.creditItems.length === 0) {
@@ -43,7 +50,7 @@ export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOption
       }));
       continue;
     }
-    const rows = allRows.filter((r) => r.creditInvoiceNo === invoice);
+    const rows = allRows.filter((r) => invoiceKey(r.creditInvoiceNo) === key);
     if (rows.length === 0) {
       out.push(result(ws, T, SRC, {
         status: "Flag", code: "CREDIT_NOT_FOUND", invoice, date, worksheetAmount: total,
@@ -51,12 +58,32 @@ export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOption
       }));
       continue;
     }
+    // Distinct full credit ids sharing one key are ambiguous: do not sum them or pair with either (AC-I4).
+    const ids = [...new Set(rows.map((r) => r.creditInvoiceNo.trim().toUpperCase()))].sort();
+    if (ids.length > 1) {
+      out.push(result(ws, T, SRC, {
+        status: "Flag", code: "AMBIGUOUS_INVOICE", invoice, date, worksheetAmount: total,
+        reason: `${AMBIGUOUS_FLAG}: ${invoice} matches ${ids.join(" and ")} in SCC credits, so it was not paired automatically.`,
+        details: ids.map((id) => `Candidate: ${id}`),
+      }));
+      continue;
+    }
+    const sccId = rows[0].creditInvoiceNo;
+    const sccPrefix = invoicePrefix(sccId);
+    const badPrefix = lines.map((l) => invoicePrefix(l.invoice)).find((p) => p !== null && sccPrefix !== null && p !== sccPrefix) ?? null;
+    const prefixResult = (sourceAmount: number | null) =>
+      out.push(result(ws, T, SRC, {
+        status: "Flag", code: "PREFIX_DIFFERS", invoice, date, worksheetAmount: total, sourceAmount, difference: 0,
+        reason: `${prefixFlag(badPrefix ?? "", sccPrefix ?? "")}. Worksheet ${invoice} was paired with SCC ${sccId} on its number.`,
+      }));
     const issued = rows.filter((r) => isIssued(r.status));
     if (issued.length === 0) {
       out.push(result(ws, T, SRC, {
         status: "Needs review", code: "CREDIT_NOT_ISSUED", invoice, date, worksheetAmount: total,
         reason: "No items on this credit are in Issued status, so there is no approved amount to compare.",
       }));
+      // The prefix is compared whatever the issue status is.
+      if (badPrefix) prefixResult(null);
       continue;
     }
     const all = round2(issued.reduce((s, r) => s + (r.approvedAmt ?? 0), 0));
@@ -64,12 +91,16 @@ export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOption
     const abs = Math.abs(total);
     if (withinTolerance(abs, all) || withinTolerance(abs, noFee)) {
       const viaAll = withinTolerance(abs, all);
-      out.push(result(ws, T, SRC, {
-        status: "Matched", code: "MATCHED", invoice, date, worksheetAmount: total, sourceAmount: viaAll ? all : noFee,
-        difference: 0,
-        reason: viaAll ? "Matches the approved total (all items)." : "Matches the approved total excluding fee lines.",
-      }));
+      if (badPrefix) prefixResult(viaAll ? all : noFee);
+      else {
+        out.push(result(ws, T, SRC, {
+          status: "Matched", code: "MATCHED", invoice, date, worksheetAmount: total, sourceAmount: viaAll ? all : noFee,
+          difference: 0,
+          reason: viaAll ? "Matches the approved total (all items)." : "Matches the approved total excluding fee lines.",
+        }));
+      }
     } else {
+      if (badPrefix) prefixResult(all);
       out.push(result(ws, T, SRC, {
         status: "Flag", code: "CREDIT_AMOUNT_DIFFERS", invoice, date, worksheetAmount: total, sourceAmount: all,
         difference: diff(abs, all),
@@ -94,7 +125,7 @@ export function checkCredits(ws: Worksheet, data: SessionData, opts: CheckOption
       continue;
     }
     const invoices = [...new Set(data.creditItems[fileIdx].map((r) => r.creditInvoiceNo).filter(Boolean))];
-    const missing = invoices.filter((i) => !memos.has(i));
+    const missing = invoices.filter((i) => !memos.has(invoiceKey(i)));
     for (const inv of missing) {
       out.push(result(ws, T, SRC, {
         status: "Flag", code: "CREDIT_MISSING_FROM_WORKSHEET", invoice: inv, date: cr.submittedDate,

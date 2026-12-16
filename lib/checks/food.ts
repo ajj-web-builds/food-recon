@@ -1,4 +1,5 @@
 import type { InvoicePdf, OrderRow, SessionData, Worksheet, WorksheetLine } from "../types";
+import { invoiceKey, invoicePrefix, prefixFlag, AMBIGUOUS_FLAG } from "../invoice-key";
 import { normalizeStore, round2 } from "../util";
 import type { CheckResult } from "./types";
 import { daysBetween, diff, inPeriod, money, result, withinTolerance } from "./util";
@@ -31,33 +32,71 @@ export function sccInvoices(store: string, data: SessionData) {
   return { complete, other };
 }
 
+/** SCC invoices grouped by their numeric key. More than one entry under a key means the key is ambiguous (AC-I4). */
+export function byKey<T extends { invoice: string }>(m: Map<string, T>): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const v of m.values()) {
+    const k = invoiceKey(v.invoice);
+    out.set(k, [...(out.get(k) ?? []), v]);
+  }
+  return out;
+}
+
 export function checkFood(ws: Worksheet, data: SessionData): CheckResult[] {
   const out: CheckResult[] = [];
   const { complete, other } = sccInvoices(ws.store, data);
 
+  const sccKeys = byKey(complete);
+  const otherKeys = byKey(other);
+  // Worksheet lines grouped by the invoice key, so "0473528" and "MN0473528" are the same invoice (AC-I1).
   const groups = new Map<string, WorksheetLine[]>();
   for (const l of ws.lines) {
     if (l.kind !== "food-delivery") continue;
-    groups.set(l.invoice, [...(groups.get(l.invoice) ?? []), l]);
+    const k = invoiceKey(l.invoice);
+    groups.set(k, [...(groups.get(k) ?? []), l]);
   }
   const lineSum = (ls: WorksheetLine[]) => round2(ls.reduce((s, l) => s + (l.amount ?? 0), 0));
 
   // SCC invoices in the period with no worksheet line.
-  const unmatchedScc = [...complete.values()].filter((s) => inPeriod(ws, s.date) && !groups.has(s.invoice));
+  const unmatchedScc = [...complete.values()].filter((s) => inPeriod(ws, s.date) && !groups.has(invoiceKey(s.invoice)));
 
-  for (const [invoice, lines] of groups) {
+  for (const [key, lines] of groups) {
     const first = lines[0];
+    const invoice = first.invoice;
     const total = lineSum(lines);
-    const scc = complete.get(invoice);
+    // Distinct full ids across complete AND not-complete orders: more than one under a key is ambiguous.
+    const sccCands = sccKeys.get(key) ?? [];
+    const otherCands = otherKeys.get(key) ?? [];
+    const distinctIds = [...new Set([...sccCands, ...otherCands].map((c) => c.invoice))];
+    if (distinctIds.length > 1) {
+      const ids = distinctIds.sort();
+      out.push(result(ws, T, SRC, {
+        status: "Flag", code: "AMBIGUOUS_INVOICE", invoice, date: first.date, worksheetAmount: total,
+        reason: `${AMBIGUOUS_FLAG}: ${invoice} matches ${ids.join(" and ")} in SCC, so it was not paired automatically.`,
+        details: ids.map((id) => `Candidate: ${id}`),
+      }));
+      continue;
+    }
+    const scc = sccCands[0];
     const src = scc?.pdf ? SRC_PDF : SRC;
 
     if (!scc) {
-      const o = other.get(invoice);
+      const o = otherKeys.get(key)?.[0];
       if (o) {
         out.push(result(ws, T, SRC, {
           status: "Needs review", code: "ORDER_NOT_COMPLETE", invoice, date: first.date, worksheetAmount: total,
           reason: `SCC lists this order with status "${o.orderStatus}", not Complete. Confirm it was delivered.`,
         }));
+        // The prefix is compared whatever the order status is.
+        const oPrefix = invoicePrefix(o.invoice);
+        const oBad = lines.map((l) => invoicePrefix(l.invoice)).find((p) => p !== null && oPrefix !== null && p !== oPrefix) ?? null;
+        if (oBad && oPrefix) {
+          out.push(result(ws, T, SRC, {
+            status: "Flag", code: "PREFIX_DIFFERS", invoice, date: first.date, worksheetAmount: total, sourceAmount: null,
+            reason: `${prefixFlag(oBad, oPrefix)}. Worksheet ${invoice} was paired with SCC ${o.invoice} on its number.`,
+            details: [`Worksheet: ${invoice}`, `SCC: ${o.invoice}`],
+          }));
+        }
         continue;
       }
       const near = unmatchedScc
@@ -88,6 +127,18 @@ export function checkFood(ws: Worksheet, data: SessionData): CheckResult[] {
         reason: `Worksheet date ${dateBad.date ?? "(none)"} differs from SCC date ${scc.date}` +
           (days === null ? "." : ` (${days} day${days === 1 ? "" : "s"} apart).`),
         details: [`Worksheet date: ${dateBad.date ?? "(none)"}`, `SCC date: ${scc.date}`],
+      }));
+    }
+
+    const sccPrefix = invoicePrefix(scc.invoice);
+    const badPrefix = lines.map((l) => invoicePrefix(l.invoice)).find((p) => p !== null && sccPrefix !== null && p !== sccPrefix) ?? null;
+    if (badPrefix && sccPrefix) {
+      flagged = true;
+      out.push(result(ws, T, src, {
+        status: "Flag", code: "PREFIX_DIFFERS", invoice, date: first.date, worksheetAmount: total,
+        sourceAmount: scc.pdf?.foodSubtotal ?? null,
+        reason: `${prefixFlag(badPrefix, sccPrefix)}. Worksheet ${invoice} was paired with SCC ${scc.invoice} on its number.`,
+        details: [`Worksheet: ${invoice}`, `SCC: ${scc.invoice}`],
       }));
     }
 
@@ -132,7 +183,7 @@ export function checkFood(ws: Worksheet, data: SessionData): CheckResult[] {
     }));
   }
   for (const o of other.values()) {
-    if (groups.has(o.invoice) || !inPeriod(ws, o.orderDate)) continue;
+    if (groups.has(invoiceKey(o.invoice)) || !inPeriod(ws, o.orderDate)) continue;
     out.push(result(ws, T, SRC, {
       status: "Needs review", code: "ORDER_NOT_COMPLETE", invoice: o.invoice, date: o.orderDate,
       reason: `SCC lists this order with status "${o.orderStatus}", not Complete, so it is not counted as an invoice.`,

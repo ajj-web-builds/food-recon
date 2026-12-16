@@ -3,8 +3,9 @@
 // same line, so this layer can never disagree with the engine on matched vs not matched. It only adds the
 // counterpart (what the line was compared with) and a plain-English "missing from" label.
 import type { CheckResult, CheckStatus } from "./checks";
-import { sccInvoices } from "./checks/food";
+import { byKey as groupByInvoiceKey, sccInvoices } from "./checks/food";
 import { inPeriod, money } from "./checks/util";
+import { AMBIGUOUS_FLAG, PULSE_CHIP, hasNoLetters, invoiceKey, invoicePrefix, prefixFlag } from "./invoice-key";
 import type { SessionData, Worksheet, WorksheetLine } from "./types";
 import { normalizeStore } from "./util";
 
@@ -64,6 +65,10 @@ export interface PairItem {
   reasons: string[];
   /** Worksheet period start this item belongs to (the store's period for right items). */
   period: string;
+  /** Extra plain-English flags about the identifier (issue #10): "Prefix differs: MX vs MN", "Ambiguous invoice number: ...". */
+  flags: string[];
+  /** Neutral, non-issue notes shown as grey chips, e.g. "PULSE 4.0" (entered without letters). */
+  chips: string[];
 }
 
 export interface PairingSummary {
@@ -85,6 +90,9 @@ export interface StorePairing {
   left: PairItem[];
   right: PairItem[];
   summary: PairingSummary;
+  /** Keys of the non-Matched engine results this store's view shows: its own, plus transfer results the engine
+   * reports under the other store but that appear here as a line. Used for the header and the progress meter. */
+  viewKeys: string[];
 }
 
 // ---- helpers ----
@@ -213,7 +221,8 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
 
   const mk = (p: Partial<PairItem> & Pick<PairItem, "id" | "side" | "kind" | "label" | "status" | "period">, rs: CheckResult[]): PairItem => ({
     group: null, date: null, invoice: "", amount: null, counterpart: null, missingFrom: null, difference: null,
-    partnerId: null, resultKeys: rs.map((r) => r.key), engineStatus: worst(rs), reasons: rs.map((r) => r.reason), ...p,
+    partnerId: null, resultKeys: rs.map((r) => r.key), engineStatus: worst(rs), reasons: rs.map((r) => r.reason),
+    flags: [], chips: [], ...p,
   });
   const claim = (rs: CheckResult[]) => rs.forEach((r) => assigned.add(r.key));
   /** A right-hand copy of a paired left item, linked both ways. Carries no result keys (the left item owns them). */
@@ -240,35 +249,56 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
 
     // Food invoices: one left item per invoice (duplicates are folded into it).
     const { complete, other } = sccInvoices(store, data);
+    const sccKeys = groupByInvoiceKey(complete);
+    const otherKeys = groupByInvoiceKey(other);
+    // Keyed by the invoice key (issue #10), so an entry without letters pairs with the full SCC id.
     const food = new Map<string, { first: WorksheetLine; total: number; count: number }>();
     for (const l of ws.lines) {
       if (l.kind !== "food-delivery") continue;
-      const g = food.get(l.invoice);
-      food.set(l.invoice, { first: g?.first ?? l, total: (g?.total ?? 0) + (l.amount ?? 0), count: (g?.count ?? 0) + 1 });
+      const k = invoiceKey(l.invoice);
+      const g = food.get(k);
+      food.set(k, { first: g?.first ?? l, total: (g?.total ?? 0) + (l.amount ?? 0), count: (g?.count ?? 0) + 1 });
     }
-    for (const [inv, g] of food) {
-      const rs = wsResults.filter((r) => r.checkType === "Food invoices" && r.invoice === inv);
+    for (const [key, g] of food) {
+      const inv = g.first.invoice;
+      const rs = wsResults.filter((r) => r.checkType === "Food invoices" && invoiceKey(r.invoice) === key && r.code !== "MISSING_FROM_WORKSHEET");
       claim(rs);
-      const scc = complete.get(inv);
-      const notComplete = other.get(inv);
+      const sccCands = sccKeys.get(key) ?? [];
+      const otherCands = otherKeys.get(key) ?? [];
+      // Ambiguity is judged on distinct full ids across complete and not-complete orders, as in the engine.
+      const cands = [...new Set([...sccCands, ...otherCands].map((c) => c.invoice))];
+      const ambiguous = cands.length > 1;
+      const scc = ambiguous ? undefined : sccCands[0];
+      const notComplete = ambiguous ? undefined : otherCands[0];
       const codes = new Set(rs.map((r) => r.code));
+      const flags: string[] = [];
       let status: PairStatus = "matched";
       let missingFrom: string | null = null;
-      if (codes.has("NOT_IN_SCC")) {
+      if (ambiguous) {
+        status = "mismatch";
+        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${[...cands].sort().join(" and ")}`);
+      } else if (codes.has("NOT_IN_SCC")) {
         status = hasOrders ? "not-found" : "no-data";
         missingFrom = hasOrders ? "Not found in SCC invoices" : "No SCC data loaded";
       } else if (codes.has("AMOUNT_DIFFERS") || codes.has("DATE_DIFFERS") || codes.has("DUPLICATE_INVOICE")) status = "mismatch";
       else if (codes.has("NEEDS_PDF") || codes.has("ORDER_NOT_COMPLETE")) status = "needs-review";
+      if (codes.has("PREFIX_DIFFERS")) {
+        status = "mismatch";
+        const sccP = invoicePrefix(scc?.invoice ?? notComplete?.invoice ?? "") ?? "";
+        const entered = ws.lines.filter((l) => l.kind === "food-delivery" && invoiceKey(l.invoice) === key).map((l) => invoicePrefix(l.invoice));
+        flags.push(prefixFlag(entered.find((p) => p !== null && p !== sccP) ?? "", sccP));
+      }
       const counterpart: Counterpart | null = scc
-        ? { source: scc.pdf ? "SCC invoice PDF" : "SCC My Orders", id: inv, date: scc.date, amount: scc.pdf?.foodSubtotal ?? null }
+        ? { source: scc.pdf ? "SCC invoice PDF" : "SCC My Orders", id: scc.invoice, date: scc.date, amount: scc.pdf?.foodSubtotal ?? null }
         : notComplete
-          ? { source: "SCC My Orders", id: inv, date: notComplete.orderDate, amount: null }
+          ? { source: "SCC My Orders", id: notComplete.invoice, date: notComplete.orderDate, amount: null }
           : null;
       const item = mk(
         {
           id: `L|${ws.store}|${period0}|F|${inv}`, side: "left", kind: "food-invoice", period: period0,
           label: `Invoice ${inv}${g.count > 1 ? ` (${g.count} lines)` : ""}`, date: g.first.date, invoice: inv,
-          amount: Math.round(g.total * 100) / 100, status, missingFrom, counterpart, difference: differenceOf(rs),
+          amount: Math.round(g.total * 100) / 100, status, missingFrom, counterpart, difference: differenceOf(rs), flags,
+          chips: counterpart && hasNoLetters(inv) ? [PULSE_CHIP] : [],
         },
         rs,
       );
@@ -276,7 +306,7 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       if (counterpart) right.push(mirror(item, "SCC invoices", "scc-invoice", counterpart));
     }
     // SCC-only food results.
-    for (const r of wsResults.filter((x) => x.checkType === "Food invoices" && !food.has(x.invoice))) {
+    for (const r of wsResults.filter((x) => x.checkType === "Food invoices" && !food.has(invoiceKey(x.invoice)))) {
       claim([r]);
       const missing = r.code === "MISSING_FROM_WORKSHEET";
       right.push(
@@ -296,13 +326,18 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
     const memos = new Map<string, { first: WorksheetLine; total: number }>();
     for (const l of ws.lines) {
       if (l.kind !== "credit-memo") continue;
-      const g = memos.get(l.invoice);
-      memos.set(l.invoice, { first: g?.first ?? l, total: (g?.total ?? 0) + (l.amount ?? 0) });
+      const k = invoiceKey(l.invoice);
+      const g = memos.get(k);
+      memos.set(k, { first: g?.first ?? l, total: (g?.total ?? 0) + (l.amount ?? 0) });
     }
-    for (const [inv, g] of memos) {
-      const rs = wsResults.filter((r) => r.checkType === "Credits" && r.invoice === inv && !RIGHT_ONLY_CREDIT.has(r.code));
-      claim(rs);
-      const code = rs[0]?.code ?? "";
+    for (const [mkey, g] of memos) {
+      const inv = g.first.invoice;
+      const all = wsResults.filter((r) => r.checkType === "Credits" && invoiceKey(r.invoice) === mkey && !RIGHT_ONLY_CREDIT.has(r.code));
+      claim(all);
+      const prefixRes = all.find((r) => r.code === "PREFIX_DIFFERS");
+      const rs = all;
+      const flags: string[] = [];
+      const code = all.find((r) => r.code !== "PREFIX_DIFFERS")?.code ?? (prefixRes ? "MATCHED" : "");
       let status: PairStatus = "needs-review";
       let missingFrom: string | null = null;
       if (code === "MATCHED") status = "matched";
@@ -312,15 +347,28 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
         status = flagged ? "not-found" : "no-data";
         missingFrom = flagged ? "Not found in credit requests" : "No credit data loaded";
       }
+      if (prefixRes) {
+        status = "mismatch";
+        const sccP = invoicePrefix(data.creditItems.flat().find((r) => invoiceKey(r.creditInvoiceNo) === mkey)?.creditInvoiceNo ?? "") ?? "";
+        const entered = ws.lines.filter((l) => l.kind === "credit-memo" && invoiceKey(l.invoice) === mkey).map((l) => invoicePrefix(l.invoice));
+        flags.push(prefixFlag(entered.find((p) => p !== null && p !== sccP) ?? "", sccP));
+      }
+      if (code === "AMBIGUOUS_INVOICE") {
+        status = "mismatch";
+        const ids = [...new Set(data.creditItems.flat().filter((r) => invoiceKey(r.creditInvoiceNo) === mkey).map((r) => r.creditInvoiceNo.trim().toUpperCase()))].sort();
+        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${ids.join(" and ")}`);
+      }
       const found = code === "MATCHED" || code === "CREDIT_AMOUNT_DIFFERS" || code === "CREDIT_NOT_ISSUED";
+      // The right cell shows the full SCC id (issue #10 AC-I5).
+      const sccCreditId = data.creditItems.flat().find((r) => invoiceKey(r.creditInvoiceNo) === mkey)?.creditInvoiceNo ?? inv;
       const counterpart: Counterpart | null = found
-        ? { source: "SCC credit request items", id: inv, date: null, amount: rs[0].sourceAmount }
+        ? { source: "SCC credit request items", id: sccCreditId, date: null, amount: rs[0].sourceAmount }
         : null;
       const item = mk(
         {
           id: `L|${ws.store}|${period0}|C|${inv}`, side: "left", kind: "credit-memo", period: period0, label: `Credit ${inv}`,
           date: g.first.date, invoice: inv, amount: Math.round(g.total * 100) / 100, status, missingFrom, counterpart,
-          difference: differenceOf(rs),
+          difference: differenceOf(rs), flags, chips: counterpart && hasNoLetters(inv) ? [PULSE_CHIP] : [],
         },
         rs,
       );
@@ -444,13 +492,18 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
 
   const own = (r: CheckResult) => r.store === store && periods.has(r.periodStart);
   const byKey = new Map(results.map((r) => [r.key, r]));
-  const flagKeys = new Set<string>();
+  // Results this view shows: the store's own, plus any result its lines point at (a transfer issue the engine
+  // reports under the lower-numbered store still appears as a row on the other store).
+  const viewed = new Map<string, CheckResult>();
+  for (const r of results) if (own(r)) viewed.set(r.key, r);
   for (const it of [...left, ...right]) {
     for (const k of it.resultKeys) {
       const r = byKey.get(k);
-      if (r && own(r) && r.status === "Flag") flagKeys.add(k);
+      if (r) viewed.set(k, r);
     }
   }
+  const viewList = [...viewed.values()].filter((r) => r.status !== "Matched");
+  const flagKeys = new Set(viewList.filter((r) => r.status === "Flag").map((r) => r.key));
   const count = (items: PairItem[], s: PairStatus) => items.filter((i) => i.status === s).length;
   return {
     store,
@@ -462,9 +515,13 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       notFound: count(left, "not-found"),
       notOnWorksheet: count(right, "not-on-worksheet"),
       noData: count(left, "no-data"),
-      needsReview: count(left, "needs-review"),
+      // Same definition as the store header's "to review": the engine's Needs review results for this store and
+      // period(s). Counting the engine's results directly keeps the bar and the header equal for every line type,
+      // including no-data transfers and cash lines, which the pairing classes as "checked inside the worksheet" (AC-5).
+      needsReview: viewList.filter((r) => r.status === "Needs review").length,
       checkedInside: count(left, "checked-inside-worksheet"),
       flags: flagKeys.size,
     },
+    viewKeys: viewList.map((r) => r.key),
   };
 }

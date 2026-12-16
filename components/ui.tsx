@@ -59,3 +59,27 @@ export function GroupStatusBadge({ status }: { status: GroupStatus }) {
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Issues left as text plus a bar (role="progressbar"). Handled = Reviewed, Resolved or fixed by a correction. */
+export function ProgressMeter({ label, handled, actionable }: { label: string; handled: number; actionable: number }) {
+  const left = Math.max(0, actionable - handled);
+  const pct = actionable === 0 ? 100 : Math.round((handled / actionable) * 100);
+  return (
+    <div data-testid="progress-meter">
+      <p className="text-base font-bold">
+        {label}: {left} {left === 1 ? "issue" : "issues"} left of {actionable}
+      </p>
+      <div
+        role="progressbar"
+        aria-label={`${label}: issues handled`}
+        aria-valuemin={0}
+        aria-valuemax={actionable}
+        aria-valuenow={Math.min(handled, actionable)}
+        aria-valuetext={`${handled} of ${actionable} handled, ${left} left`}
+        className="mt-1 h-4 border-2 border-black bg-white"
+      >
+        <div className="h-full bg-green-800" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}

@@ -71,14 +71,46 @@ Tests use the `I7-AC-n` prefix.
 | I7-AC-7 (UI) | Reviewed/Resolved/note on left lines only, same state as By check | e2e "I7-AC-7: review controls sit on left lines only..." |
 | I7-AC-8 | "Not found in ..." tags, "Not on this store's worksheet" tag, other stores' transfer lines on the right, transfers on both stores | e2e "I7-AC-8: not-found tags..." (credit-request not-found is covered by tests/unit/pairing.test.ts; the fixtures have no such case) |
 | I7-AC-9 | Amount mismatch shows both amounts and the signed difference | e2e "I7-AC-9: an amount mismatch shows both amounts..." |
-| I7-AC-10 | 390px stacked with the counterpart inline and no horizontal scroll; 1280px two columns, each pane scrolls on its own | e2e "I7-AC-10: layout fits the width..." |
+| I7-AC-10 | 390px stacked cards, 1280px two columns on one shared scroll (updated by issue #8), no horizontal scroll | e2e "I7-AC-10: rows stack at 390px and sit side by side at 1280px..." |
 | I7-AC-11 | No axe violations on the Side by side tab at both sizes | e2e "I7-AC-11: no axe violations on the Side by side tab" |
 | I7-AC-12 | Docs: SPEC P-3, this table, ADR-0007, CHANGELOG | docs/, CHANGELOG.md |
 | I7-AC-13 | Lint, types, unit tests, build and e2e pass | CI |
 
 Template smoke tests (health endpoint and home page) are named SMOKE-1 to SMOKE-3 in tests/e2e/smoke.spec.ts and tests/unit/health.test.ts.
 
+## Phase 4: Row-aligned view and corrections (issue #8)
+Unit tests use `I8`/`AC-n` names in tests/unit/rows.test.ts, pairing.test.ts and corrections.test.ts; e2e tests use `R-AC-n` in tests/e2e/recon.spec.ts.
+
+| ID | Behavior | Verified by |
+|----|----------|-------------|
+| AC-1 | One row per pair, left and right cell with the same top and height, one shared scroll, column headings above the rows | unit "AC-1" (rows.test.ts); e2e "R-AC-1: both cells of a row have the same top and height at 1280px" |
+| AC-2 | Same ID with differences stays one row with a flag per difference | unit "AC-2" (rows.test.ts); e2e "R-AC-2: the same ID with differences stays one row..." |
+| AC-3 | Dashed "No matching record" placeholder plus reason, both directions; beverage and cash show a neutral "Checked inside the worksheet" box | unit "AC-3" (rows.test.ts); e2e "R-AC-3: a missing counterpart is a dashed placeholder..." |
+| AC-4 | Row groups, summary counts, All / Issues only | unit "AC-4" (rows.test.ts); e2e "R-AC-4: Issues only keeps every row..." and "I7-AC-5" |
+| AC-5 | Summary bar "Needs review" equals the store header's "to review" (no-data and cash lines included) | unit "AC-5" (pairing.test.ts) |
+| AC-6 | 390px stacked pair cards, 44px targets, no horizontal scroll | e2e "R-AC-5: at 390px each row is a stacked card..." |
+| AC-7 | Status by icon and text, keyboard selection and Esc, axe clean at 390 and 1280 | e2e "R-AC-6: no axe violations on the row view..." and "I7-AC-3", "I7-AC-11" |
+| AC-8 | By check tab, progress, sessions, import/export unchanged | e2e "I7-AC-1", "AC-34", "save, load and delete a session..." |
+| AC-9 | I7 e2e updated, R-AC-n added, docs updated | tests/e2e/recon.spec.ts, docs/, CHANGELOG.md |
+| AC-10 | Synthetic data only, no new dependencies, workflows untouched | CI, review |
+| AC-11 | Correct amount, date, ID/invoice, counterpart store or mark a known adjustment with a reason; original struck through with a "Corrected" badge; saved in the session and export/import; old sessions load | unit "AC-11" (corrections.test.ts); e2e "R-AC-7", "R-AC-8", "R-AC-9" |
+| AC-12 | Corrections re-run pairing everywhere (other side, other store, counts, flags); resolved or reviewed rows leave Issues only | unit "AC-12" (corrections.test.ts); e2e "R-AC-11: fixing a transfer on store 1001 changes store 1002's row and counts" |
+| AC-13 | Corrections log per store and whole session with Undo that re-matches | unit "AC-13" (corrections.test.ts); e2e "R-AC-10: undo removes the correction..." |
+| AC-14 | Row band/tint plus icon and text, thick borders, corrected rows with their own border and badge; progress meter (text and `role="progressbar"`) per store and overall | e2e "R-AC-7", "R-AC-12: the progress meter shows issues left..." |
+| AC-15 | Tests for correction, reload, export/import, undo, cross-store re-match, Issues only shrinking | unit corrections.test.ts; e2e R-AC-7 to R-AC-11 |
+
 ## Always-on quality gates (enforced by CI)
 - Lint, typecheck, unit tests and build pass.
 - Lighthouse performance, accessibility and best-practices are 90 or more.
 - No high or critical npm audit findings. No secrets in the repo.
+
+## Issue #10: invoice number matching
+
+| ID | Criterion | Tests |
+|---|---|---|
+| AC-I1 | Pairing key is the digits without a 2-letter prefix or leading zeros, in checks, pairing and corrections | unit invoice-key.test.ts "AC-I1"; e2e I-AC-1 |
+| AC-I2 | A different prefix still pairs and is flagged "Prefix differs: MX vs MN" (issue, can be Reviewed/Resolved/corrected) | unit "AC-I2"; e2e I-AC-2 |
+| AC-I3 | An entry without letters shows a neutral "PULSE 4.0" chip, not an issue | unit "AC-I3"; e2e I-AC-1 |
+| AC-I4 | Two SCC records with the same key are not auto-paired: "Ambiguous invoice number" lists both | unit "AC-I4" |
+| AC-I5 | Worksheet cell shows what was entered, right cell the full SCC id | unit "AC-I1" (rows); e2e I-AC-1 |
+| AC-I6 | Unit and e2e tests and docs | this table |

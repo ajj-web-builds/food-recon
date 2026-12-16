@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { runChecks } from "@/lib/checks";
+import { runChecks, type CheckResult } from "@/lib/checks";
 import { parseFile } from "@/lib/parse/detect";
-import { buildPairing, type PairItem } from "@/lib/pairing";
+import { buildPairing, type PairItem, type StorePairing } from "@/lib/pairing";
 import type {
   CreditItemRow, CreditRequestRow, FoodLineKind, InvoicePdf, OrderRow, SessionData, Worksheet, WorksheetLine,
 } from "@/lib/types";
@@ -294,8 +294,15 @@ describe("I7-AC-4: checked inside the worksheet", () => {
   });
 });
 
+// Documented definition (ADR-0008): a store's view counts its own results plus any result one of its rows points at,
+// so a transfer issue the engine reports under the lower store counts on both stores.
+function viewedFlags(results: CheckResult[], p: StorePairing, s: string): number {
+  const keys = new Set([...p.left, ...p.right].flatMap((i) => i.resultKeys));
+  return results.filter((r) => r.status === "Flag" && (r.store === s || keys.has(r.key))).length;
+}
+
 describe("I7-AC-7: summary counts agree with the engine", () => {
-  it("flags equal the engine's flag count for each store (hand-built data)", () => {
+  it("flags equal the flags in the store's view: own results plus transfer results shown on it (hand-built data)", () => {
     const d = data({
       worksheets: [
         ws("1001", [
@@ -312,7 +319,7 @@ describe("I7-AC-7: summary counts agree with the engine", () => {
     const results = runChecks(d);
     for (const s of ["1001", "1002", "1003"]) {
       const p = buildPairing(d, results, s);
-      expect(p.summary.flags).toBe(results.filter((r) => r.store === s && r.status === "Flag").length);
+      expect(p.summary.flags).toBe(viewedFlags(results, p, s));
       const keys = [...p.left, ...p.right].flatMap((i) => i.resultKeys);
       for (const r of results.filter((x) => x.store === s)) expect(keys).toContain(r.key);
     }
@@ -350,12 +357,12 @@ describe("I7-AC-7: the synthetic fixtures (stores 1001 and 1002)", () => {
     return d;
   }
 
-  it("covers every engine result and agrees on flag counts", async () => {
+  it("covers every engine result and flags equal the flags in the store's view (own plus shown transfer results)", async () => {
     const d = await load();
     const results = runChecks(d);
     for (const s of ["1001", "1002"]) {
       const p = buildPairing(d, results, s);
-      expect(p.summary.flags).toBe(results.filter((r) => r.store === s && r.status === "Flag").length);
+      expect(p.summary.flags).toBe(viewedFlags(results, p, s));
       const keys = new Set([...p.left, ...p.right].flatMap((i) => i.resultKeys));
       for (const r of results.filter((x) => x.store === s)) expect(keys.has(r.key)).toBe(true);
     }
@@ -374,5 +381,70 @@ describe("I7-AC-7: the synthetic fixtures (stores 1001 and 1002)", () => {
     const t = p2.left.filter((i) => i.kind === "transfer");
     expect(t.length).toBeGreaterThan(0);
     expect(t.some((i) => i.status === "matched" && i.resultKeys.some((k) => results.find((r) => r.key === k)?.store === "1001"))).toBe(true);
+  });
+});
+
+describe("I8-AC-5: Needs review count matches the store header", () => {
+  it("AC-5: a transfer whose other store is not loaded counts as Needs review", () => {
+    const d = data({ worksheets: [ws("1001", [SELL("2026-01-08", "1003", -100), SELL("2026-01-09", "1003", -50)])] });
+    const { results, p } = pair(d, "1001");
+    const headerToReview = results.filter((r) => r.store === "1001" && r.status === "Needs review").length;
+    expect(headerToReview).toBe(2);
+    expect(p.left.filter((i) => i.kind === "transfer").every((i) => i.status === "no-data")).toBe(true);
+    expect(p.summary.needsReview).toBe(headerToReview);
+  });
+
+  it("AC-5: a cash line counts as Needs review in the bar, like the header's to-review figure", () => {
+    const d = data({
+      worksheets: [ws("1001", [SELL("2026-01-08", "1003", -100), line("food-cash", "2026-01-09", "", 25)])],
+    });
+    const { results, p } = pair(d, "1001");
+    const headerToReview = results.filter((r) => r.store === "1001" && r.status === "Needs review").length;
+    expect(headerToReview).toBe(2);
+    expect(p.left.find((i) => i.kind === "cash")?.status).toBe("checked-inside-worksheet");
+    expect(p.summary.needsReview).toBe(headerToReview);
+  });
+});
+
+describe("I8-QA: a transfer issue reported under the lower store counts on the other store's view", () => {
+  it("QA-4: the counterpart store's view keys and flags include the transfer issue it shows", () => {
+    const d = data({
+      worksheets: [
+        ws("1001", [BUY("2026-01-08", "1002", 40)]),
+        ws("1002", [SELL("2026-01-08", "1001", -50)]),
+      ],
+    });
+    const { results, p: p2 } = pair(d, "1002");
+    const shown = new Set([...p2.left, ...p2.right].flatMap((i) => i.resultKeys));
+    const issues = results.filter((r) => shown.has(r.key) && r.status !== "Matched");
+    expect(issues.length).toBeGreaterThan(0);
+    for (const r of issues) expect(p2.viewKeys).toContain(r.key);
+    expect(p2.summary.flags).toBe(issues.filter((r) => r.status === "Flag").length);
+  });
+});
+
+describe("I8-QA: dashboard and store view share one per-store definition", () => {
+  it("QA-5: store groups use the store-view counts; the overall total counts a shared transfer issue once", async () => {
+    const { buildGroups, overall } = await import("@/lib/review");
+    const { emptyProgress } = await import("@/lib/review");
+    const d = data({
+      worksheets: [ws("1001", [BUY("2026-01-08", "1002", 40)]), ws("1002", [SELL("2026-01-08", "1001", -50)])],
+    });
+    const results = runChecks(d);
+    const groups = buildGroups(d, results, emptyProgress());
+    expect(groups).toHaveLength(2);
+    for (const g of groups) {
+      const p = buildPairing(d, results, g.store, g.periodStart);
+      expect(g.flags).toBe(p.summary.flags);
+      expect(g.needsReview).toBe(p.summary.needsReview);
+      expect(g.actionable).toBe(p.viewKeys.length);
+    }
+    const g2 = groups.find((g) => g.store === "1002") as (typeof groups)[number];
+    expect(g2.actionable).toBeGreaterThan(0); // the issue the engine reports under 1001 is on 1002's card too
+    const o = overall(groups, emptyProgress());
+    const union = new Set(groups.flatMap((g) => g.view.map((r) => r.key)));
+    expect(o.actionable).toBe(union.size);
+    expect(o.actionable).toBeLessThanOrEqual(groups.reduce((n, g) => n + g.actionable, 0));
+    expect(o.flags + o.needsReview).toBe(o.actionable);
   });
 });
