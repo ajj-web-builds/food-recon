@@ -76,8 +76,11 @@ describe("I8 corrections", () => {
     const p1 = status(fixed, "1001");
     expect(p1.left.filter((i) => i.kind === "transfer")[0].status).toBe("matched");
     expect(status(fixed, "1002").left.filter((i) => i.kind === "transfer")[0].status).toBe("matched");
-    expect(p1.summary.flags).toBe(0);
-    expect(status(d, "1001").summary.flags).toBeGreaterThan(0);
+    // The summary flags also count beverage-week flags in the fixture, so assert on the transfer rows only.
+    const transferIssues = (x: SessionData) => buildRows(status(x, "1001")).filter((r) => r.group === "Transfers" && r.flags.length > 0);
+    expect(transferIssues(fixed)).toHaveLength(0);
+    expect(transferIssues(d)).toHaveLength(1);
+    expect(p1.summary.flags).toBeLessThan(status(d, "1001").summary.flags);
     // Both stores changed; the log names the other one.
     expect(affectedStores(d, fixed, {}, "1002")).toEqual(["1001"]);
   });
