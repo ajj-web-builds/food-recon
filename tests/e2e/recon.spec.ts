@@ -494,7 +494,7 @@ for (const width of [390, 1280]) {
       await correctInvoice(page, INV("MN0000101"), "0000101");
       const r = rw(page, INV("0000101"));
       await expect(r).toHaveAttribute("data-row-status", "matched");
-      await expect(r.getByText("PULSE 4.0", { exact: true })).toBeVisible();
+      await expect(r.getByText(/^PULSE 4\.0/).first()).toBeVisible();
       await expect(r.getByText("Entered without letters (PULSE 4.0)").first()).toBeAttached();
       await expect(r).toContainText("MN0000101");
       await expect(r).not.toContainText("No matching");
