@@ -183,5 +183,27 @@ describe("I10 invoice key", () => {
     });
     const res = runChecks(d).filter((r) => r.checkType === "Food invoices");
     expect(res.map((r) => r.code)).toEqual(["AMBIGUOUS_INVOICE"]);
+    // The pairing view picks no arbitrary counterpart (P2).
+    const rows = rowsOf(d);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].right).toBeNull();
+    expect(rows[0].placeholderReason).toBe("Ambiguous invoice number");
+    expect(rows[0].flags[0]).toBe("Ambiguous invoice number: 0473528 matches MN0473528 and MX0473528");
+  });
+
+  it("AC-I4: a Complete order and a Processing order sharing a key are ambiguous, not matched", () => {
+    const d = data({
+      worksheets: [ws([FD("0000201")])],
+      orders: [order("MN0000201"), { ...order("MX0000201"), orderStatus: "Processing" }],
+      invoices: [pdf("MN0000201")],
+    });
+    const res = runChecks(d).filter((r) => r.checkType === "Food invoices");
+    expect(res.map((r) => r.code)).toEqual(["AMBIGUOUS_INVOICE"]);
+    expect(res[0].details).toEqual(["Candidate: MN0000201", "Candidate: MX0000201"]);
+    const rows = rowsOf(d);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].right).toBeNull();
+    expect(rows[0].status).toBe("mismatch");
+    expect(rows[0].flags[0]).toBe("Ambiguous invoice number: 0000201 matches MN0000201 and MX0000201");
   });
 });

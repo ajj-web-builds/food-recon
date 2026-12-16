@@ -265,18 +265,18 @@ export function buildPairing(data: SessionData, results: CheckResult[], store: s
       claim(rs);
       const sccCands = sccKeys.get(key) ?? [];
       const otherCands = otherKeys.get(key) ?? [];
-      // Ambiguity is judged on completed orders when there are any, otherwise on not-complete ones.
-      const cands: { invoice: string }[] = sccCands.length > 0 ? sccCands : otherCands;
+      // Ambiguity is judged on distinct full ids across complete and not-complete orders, as in the engine.
+      const cands = [...new Set([...sccCands, ...otherCands].map((c) => c.invoice))];
       const ambiguous = cands.length > 1;
       const scc = ambiguous ? undefined : sccCands[0];
-      const notComplete = otherCands[0];
+      const notComplete = ambiguous ? undefined : otherCands[0];
       const codes = new Set(rs.map((r) => r.code));
       const flags: string[] = [];
       let status: PairStatus = "matched";
       let missingFrom: string | null = null;
       if (ambiguous) {
         status = "mismatch";
-        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${cands.map((c) => c.invoice).sort().join(" and ")}`);
+        flags.push(`${AMBIGUOUS_FLAG}: ${inv} matches ${[...cands].sort().join(" and ")}`);
       } else if (codes.has("NOT_IN_SCC")) {
         status = hasOrders ? "not-found" : "no-data";
         missingFrom = hasOrders ? "Not found in SCC invoices" : "No SCC data loaded";

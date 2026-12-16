@@ -64,12 +64,12 @@ export function checkFood(ws: Worksheet, data: SessionData): CheckResult[] {
     const first = lines[0];
     const invoice = first.invoice;
     const total = lineSum(lines);
-    // With no complete order, several not-complete orders under one key are just as ambiguous.
+    // Distinct full ids across complete AND not-complete orders: more than one under a key is ambiguous.
     const sccCands = sccKeys.get(key) ?? [];
     const otherCands = otherKeys.get(key) ?? [];
-    const ambiguousIds = sccCands.length > 0 ? sccCands : otherCands;
-    if (ambiguousIds.length > 1) {
-      const ids = ambiguousIds.map((c) => c.invoice).sort();
+    const distinctIds = [...new Set([...sccCands, ...otherCands].map((c) => c.invoice))];
+    if (distinctIds.length > 1) {
+      const ids = distinctIds.sort();
       out.push(result(ws, T, SRC, {
         status: "Flag", code: "AMBIGUOUS_INVOICE", invoice, date: first.date, worksheetAmount: total,
         reason: `${AMBIGUOUS_FLAG}: ${invoice} matches ${ids.join(" and ")} in SCC, so it was not paired automatically.`,
