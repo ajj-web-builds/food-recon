@@ -15,7 +15,9 @@ import {
   type StoreGroup,
 } from "@/lib/review";
 import { buildPairing } from "@/lib/pairing";
-import type { ReviewProgress, SessionData, WorksheetSummary } from "@/lib/types";
+import { logForStore, type TargetInfo } from "@/lib/corrections";
+import type { Correction, CorrectionField, CorrectionValue, ReviewProgress, SessionData, WorksheetSummary } from "@/lib/types";
+import { CorrectionsLog } from "./CorrectionsLog";
 import { TwoPane } from "./TwoPane";
 import { GroupStatusBadge, StatusBadge, btnPlain, fmtDate, fmtPeriod, inputCls, plural } from "./ui";
 
@@ -174,9 +176,12 @@ interface Props {
   onSelect: (index: number) => void;
   onBack: () => void;
   onExportCsv: () => void;
+  corrections: Correction[];
+  onCorrect: (info: TargetInfo, field: CorrectionField, value: CorrectionValue, reason: string) => void;
+  onUndo: (id: string) => void;
 }
 
-export function StoreDetail({ data, allResults, groups, index, progress, tab, onTab, onReview, onDone, onSelect, onBack, onExportCsv }: Props) {
+export function StoreDetail({ data, allResults, groups, index, progress, tab, onTab, onReview, onDone, onSelect, onBack, onExportCsv, corrections, onCorrect, onUndo }: Props) {
   const group = groups[index];
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ side: null, check: null });
   const pairing = useMemo(() => buildPairing(data, allResults, group.store, group.periodStart), [data, allResults, group.store, group.periodStart]);
@@ -276,6 +281,8 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
         </dl>
       </details>
 
+      <CorrectionsLog title={`Corrections for store ${group.store}`} corrections={logForStore(corrections, group.store)} onUndo={onUndo} />
+
       <div role="tablist" aria-label="Result view" className="mt-3 flex gap-2">
         {TABS.map((t, i) => (
           <button
@@ -300,7 +307,7 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
 
       {tab === "side" && (
         <div role="tabpanel" id="tabpanel-side" aria-labelledby="tab-side" className="mt-3">
-          <TwoPane pairing={pairing} results={allResults} progress={progress} onReview={onReview} />
+          <TwoPane pairing={pairing} results={allResults} progress={progress} onReview={onReview} data={data} corrections={corrections} onCorrect={onCorrect} />
         </div>
       )}
 

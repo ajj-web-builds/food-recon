@@ -1,5 +1,6 @@
 // Pure export/import helpers: CSV of flags and JSON session files. No DOM, no storage.
 import type { CheckResult } from "./checks";
+import { cleanCorrections } from "./corrections";
 import { NOTE_MAX } from "./review";
 import type {
   CreditItemRow,
@@ -275,6 +276,7 @@ export function parseSessionJson(text: string): ImportResult {
       data,
       progress: cleanProgress(raw.progress),
       creditLinks: cleanLinks(raw.creditLinks),
+      corrections: cleanCorrections(raw.corrections),
     },
   };
 }

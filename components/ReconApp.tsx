@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { linkCreditItems, runChecks } from "@/lib/checks";
+import { affectedStores, applyCorrections, readOriginal, type TargetInfo } from "@/lib/corrections";
 import { MAX_IMPORT_BYTES, flagsToCsv, parseSessionJson, sessionToJson } from "@/lib/export";
 import {
   buildGroups,
@@ -21,7 +22,8 @@ import { createDriveProvider, createSourceProvider, defaultFolderId, driveConfig
 import { DriveError } from "@/lib/sources/drive";
 import { sessionDataFromBundle } from "@/lib/scc/to-session";
 import { deleteAllLocalData, deleteSession, listSessions, loadSession, saveSession, type SessionSummary } from "@/lib/storage";
-import { SESSION_VERSION, type ReviewProgress, type Session } from "@/lib/types";
+import { SESSION_VERSION, type Correction, type CorrectionField, type CorrectionValue, type ReviewProgress, type Session } from "@/lib/types";
+import { CorrectionsLog } from "./CorrectionsLog";
 import { Dashboard, SummaryStrip } from "./Dashboard";
 import { DrivePanel, type SccSource } from "./DrivePanel";
 import { PrintView } from "./PrintView";
@@ -69,6 +71,8 @@ export function ReconApp() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
 
   const [links, setLinks] = useState<Record<string, string>>({});
+  // Corrections (AC-11): overrides on top of the parsed data, saved with the session. Source files are never changed.
+  const [corrections, setCorrections] = useState<Correction[]>([]);
 
   // Google Drive SCC source (null when this site has no client ID: nothing Google loads).
   const [drive] = useState(() => createDriveProvider());
@@ -90,10 +94,13 @@ export function ReconApp() {
   const manualData = useMemo(() => dataFromEntries(entries), [entries]);
   const driveActive = source === "drive" && bundle !== null;
   // One source at a time: worksheets are always manual; SCC data is either the Drive bundle or the manual files.
-  const data = useMemo(
+  const rawData = useMemo(
     () => (driveActive && bundle ? sessionDataFromBundle(bundle, manualData.worksheets) : manualData),
     [driveActive, bundle, manualData],
   );
+  // Everything downstream (checks, pairing, counts, every store's view) runs on the corrected data, so a correction
+  // re-matches everywhere at once (AC-12).
+  const data = useMemo(() => applyCorrections(rawData, corrections), [rawData, corrections]);
   const hasManualScc = useMemo(() => entries.some((e) => e.origin !== "worksheets" && e.parsed.kind !== "worksheet"), [entries]);
 
   const driveLoad = async (signIn: boolean) => {
@@ -181,6 +188,7 @@ export function ReconApp() {
       setEntries(entriesFromData(s.data));
       setProgress(s.progress);
       setLinks(s.creditLinks ?? {});
+      setCorrections(s.corrections ?? []);
       setSelected(null);
       // The session carries its own SCC data, so it must not be checked against a loaded Drive bundle.
       setSource("manual");
@@ -199,6 +207,7 @@ export function ReconApp() {
           setEntries(entriesFromData(s.data));
           setProgress(s.progress);
           setLinks(s.creditLinks ?? {});
+          setCorrections(s.corrections ?? []);
         }
       } catch {
         if (live) setNotice("Earlier work could not be restored from this browser.");
@@ -214,12 +223,12 @@ export function ReconApp() {
   // Autosave on every change to the data or the review progress.
   useEffect(() => {
     if (!hydrated) return;
-    const empty = data.worksheets.length === 0 && entries.length === 0 && Object.keys(progress.reviews).length === 0;
+    const empty = rawData.worksheets.length === 0 && entries.length === 0 && Object.keys(progress.reviews).length === 0 && corrections.length === 0;
     const job = empty
       ? deleteSession(AUTOSAVE_ID)
-      : saveSession({ version: SESSION_VERSION, id: AUTOSAVE_ID, name: "Autosave", savedAt: new Date().toISOString(), data, progress, creditLinks: activeLinks });
+      : saveSession({ version: SESSION_VERSION, id: AUTOSAVE_ID, name: "Autosave", savedAt: new Date().toISOString(), data: rawData, progress, creditLinks: activeLinks, corrections });
     job.catch(() => setNotice("Autosave failed. Export the session as JSON to keep your work."));
-  }, [hydrated, data, entries.length, progress, activeLinks]);
+  }, [hydrated, rawData, entries.length, progress, activeLinks, corrections]);
 
   // [ and ] move between stores while a store is open.
   useEffect(() => {
@@ -317,6 +326,37 @@ export function ReconApp() {
   };
 
   const onReview = (key: string, patch: ReviewPatch) => setProgress((p) => updateReview(p, key, patch));
+  const onCorrect = (info: TargetInfo, field: CorrectionField, value: CorrectionValue, reason: string) => {
+    const original = readOriginal(data, info.target, field);
+    if (original === undefined) return setNotice("That line is no longer there, so it could not be corrected.");
+    const base: Correction = {
+      id: crypto.randomUUID(),
+      target: info.target,
+      field,
+      original: field === "adjustment" ? null : original,
+      value: field === "adjustment" ? null : value,
+      reason,
+      at: new Date().toISOString(),
+      affectedStores: [],
+      resultKeys: field === "adjustment" ? info.resultKeys : [],
+    };
+    const next = [...corrections, base];
+    // Which stores changed besides the corrected line's own (its own store is the one the DM is looking at).
+    const own = info.target.type === "worksheet-line" ? info.target.store : undefined;
+    base.affectedStores = affectedStores(data, applyCorrections(rawData, next), { creditLinks }, own);
+    setCorrections(next);
+    if (field === "adjustment") base.resultKeys.forEach((k) => onReview(k, { resolved: true }));
+    setNotice(
+      base.affectedStores.length > 0 ? `Correction saved. It also changed store ${base.affectedStores.join(", ")}.` : "Correction saved.",
+    );
+  };
+  const onUndo = (id: string) => {
+    const c = corrections.find((x) => x.id === id);
+    if (!c) return;
+    setCorrections((cur) => cur.filter((x) => x.id !== id));
+    c.resultKeys.forEach((k) => onReview(k, { resolved: false }));
+    setNotice("Correction undone. Everything was re-matched.");
+  };
   const onDone = (id: string, done: boolean) => setProgress((p) => setStoreDone(p, id, done));
 
   const current = (name: string): Session => ({
@@ -324,9 +364,10 @@ export function ReconApp() {
     id: crypto.randomUUID(),
     name,
     savedAt: new Date().toISOString(),
-    data,
+    data: rawData,
     progress,
     creditLinks: activeLinks,
+    corrections,
   });
 
   const onSave = async (name: string) => {
@@ -372,6 +413,7 @@ export function ReconApp() {
       setEntries([]);
       setProgress(emptyProgress());
       setLinks({});
+      setCorrections([]);
       setSelected(null);
       setSessions([]);
       setNotice("All local data was deleted.");
@@ -412,6 +454,9 @@ export function ReconApp() {
               tab={tab}
               onTab={setTab}
               onReview={onReview}
+              corrections={corrections}
+              onCorrect={onCorrect}
+              onUndo={onUndo}
               onDone={onDone}
               onSelect={(i) => setSelected(groups[i]?.id ?? null)}
               onBack={() => setSelected(null)}
@@ -436,6 +481,7 @@ export function ReconApp() {
               />
               <UploadPanels entries={entries} busy={busy} onWorksheetFiles={onWorksheetFiles} onSccFiles={onSccFiles} onRemove={onRemove} credit={creditProps} />
               <SummaryStrip o={totals} />
+              <CorrectionsLog title="Corrections log (whole session)" corrections={corrections} onUndo={onUndo} />
               <Dashboard groups={groups} progress={progress} onOpen={setSelected} />
               <SessionsPanel
                 sessions={sessions}

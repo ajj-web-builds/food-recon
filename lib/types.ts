@@ -129,6 +129,36 @@ export interface ReviewProgress {
   storeDone: Record<string, boolean>;
 }
 
+/** What a DM can correct on a line (issue #8, AC-11). "store" is a transfer's counterpart store; "adjustment" marks a known adjustment. */
+export type CorrectionField = "amount" | "date" | "invoice" | "store" | "adjustment";
+
+export type CorrectionTarget =
+  /** A worksheet line, by store, period and position in that worksheet's lines. */
+  | { type: "worksheet-line"; store: string; periodStart: string; index: number }
+  /** An SCC invoice, by invoice number (its PDF and My Orders rows). */
+  | { type: "scc-invoice"; invoice: string };
+
+export type CorrectionValue = string | number | null;
+
+/** An override saved in the session. The source data is never changed; corrections are applied on top of it. */
+export interface Correction {
+  id: string;
+  target: CorrectionTarget;
+  field: CorrectionField;
+  /** The value before this correction (null for a known adjustment). */
+  original: CorrectionValue;
+  /** The corrected value (null for a known adjustment). */
+  value: CorrectionValue;
+  reason: string;
+  /** ISO timestamp. */
+  at: string;
+  /** Other stores whose results changed because of this correction. */
+  affectedStores: string[];
+  /** Engine result keys a known adjustment marked as resolved, so undo can clear them again. */
+  resultKeys: string[];
+}
+
+// Version stays 1: `corrections` is an optional field, so older sessions without it load unchanged.
 export const SESSION_VERSION = 1;
 
 export interface Session {
@@ -140,4 +170,6 @@ export interface Session {
   progress: ReviewProgress;
   /** Manual credit links: credit items file key (its credit invoice numbers) -> CR No. */
   creditLinks?: Record<string, string>;
+  /** Corrections log (AC-11, AC-13). Absent in sessions saved before corrections existed. */
+  corrections?: Correction[];
 }

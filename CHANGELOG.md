@@ -4,7 +4,11 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+- Corrections, live re-matching and corrections log (issue #8, AC-11 to AC-13): a DM can correct a line's amount, date, ID/invoice or transfer counterpart store, or mark a known adjustment, with a required reason. Corrections are overrides applied to the parsed data before the checks and pairing (`lib/corrections.ts`), so every store's view, counts and flags re-match at once; the original shows struck through with a "Corrected" badge. They are saved with the session (autosave, JSON export/import; `SESSION_VERSION` stays 1, old sessions load) and listed in a per-store and whole-session log with Undo. Reviewed, Resolved and known-adjustment rows drop out of "Issues only". Source files are never changed. Unit tests `tests/unit/corrections.test.ts`.
+
 ### Changed
+- Phase 2 fixes (issue #8): the summary bar's Needs review is now the engine's Needs review count for the store, equal to the header's "to review" (cash lines included); beverage and cash rows show a neutral "Checked inside the worksheet" box instead of "No matching record".
 - Row-aligned side-by-side view, phase 1 of 2 (issue #8): `lib/rows.ts` builds one row per pair (worksheet line left, counterpart right) with a flag per difference ("Amount differs: $1559.01 vs $1569.01 (-$10.00)", "Date differs: 12/4 vs 12/5") and dashed "No matching record" placeholders on either side. `components/TwoPane.tsx` is one CSS-grid list of rows with a single scroll, grouped Invoices / Credits / Transfers / Checked inside the worksheet; stacked pair cards on mobile. The summary bar's "Needs review" now uses the store header's definition, so no-data lines count in both (AC-5). Unit tests `tests/unit/rows.test.ts`; e2e update is phase 2.
 
 ### Fixed

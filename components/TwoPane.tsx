@@ -3,10 +3,12 @@
 import { useMemo, useState } from "react";
 import type { CheckResult } from "@/lib/checks";
 import { money } from "@/lib/checks/util";
+import { correctionsForItem, correctionTarget, formatValue, type TargetInfo } from "@/lib/corrections";
 import type { PairItem, PairStatus, StorePairing } from "@/lib/pairing";
 import { buildRows, isIssueRow, ROW_GROUPS, type PairRow } from "@/lib/rows";
 import { NOTE_MAX, type ReviewPatch } from "@/lib/review";
-import type { ReviewProgress } from "@/lib/types";
+import type { Correction, CorrectionField, CorrectionValue, ReviewProgress, SessionData } from "@/lib/types";
+import { CorrectionForm } from "./CorrectionForm";
 import { btnPlain, fmtDate, inputCls } from "./ui";
 
 const CHIP: Record<PairStatus, { icon: string; cls: string }> = {
@@ -56,9 +58,14 @@ interface Props {
   results: CheckResult[];
   progress: ReviewProgress;
   onReview: (key: string, patch: ReviewPatch) => void;
+  /** The data the pairing was built from (corrections already applied). */
+  data: SessionData;
+  corrections: Correction[];
+  onCorrect: (info: TargetInfo, field: CorrectionField, value: CorrectionValue, reason: string) => void;
 }
 
-export function TwoPane({ pairing, results, progress, onReview }: Props) {
+export function TwoPane({ pairing, results, progress, onReview, data, corrections, onCorrect }: Props) {
+  const [editing, setEditing] = useState<string | null>(null);
   const [issuesOnly, setIssuesOnly] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -69,13 +76,41 @@ export function TwoPane({ pairing, results, progress, onReview }: Props) {
   const active = hover ?? selected;
   const partnerOfActive = active ? (byId.get(active)?.partnerId ?? null) : null;
 
-  const shown = issuesOnly ? rows.filter(isIssueRow) : rows;
+  // Issues only: not Matched or Checked inside, and not already Reviewed or Resolved, nor marked a known adjustment.
+  const cellOf = (r: PairRow) => r.left ?? r.right;
+  const isHandled = (r: PairRow) => {
+    const it = cellOf(r);
+    if (!it) return false;
+    const adjusted = [r.left, r.right].some((c) => c && correctionsForItem(c, corrections, data).some((x) => x.field === "adjustment"));
+    const open = it.resultKeys.map((k) => byKey.get(k)).filter((x): x is CheckResult => !!x && x.status !== "Matched");
+    return adjusted || (open.length > 0 && open.every((x) => !!progress.reviews[x.key]?.reviewed || !!progress.reviews[x.key]?.resolved));
+  };
+  const shown = issuesOnly ? rows.filter((r) => isIssueRow(r) && !isHandled(r)) : rows;
   const s = pairing.summary;
 
   function renderCell(it: PairItem) {
     const highlighted = it.id === active || it.id === partnerOfActive;
     const chosen = it.id === selected;
     const isLeft = it.side === "left";
+    const fixes = correctionsForItem(it, corrections, data);
+    const isAdjusted = fixes.some((c) => c.field === "adjustment");
+    // Original struck through next to the corrected value; the screen reader hears both.
+    const withFix = (f: "date" | "invoice" | "amount", text: string) => {
+      const fx = fixes.filter((c) => c.field === f || (f === "invoice" && c.field === "store"));
+      if (fx.length === 0) return text;
+      const c = fx[0];
+      return (
+        <>
+          <s>
+            <span className="sr-only">Original: </span>
+            {f === "date" ? fmtDate(c.original === null ? null : String(c.original)) : formatValue(f, c.original)}
+          </s>{" "}
+          <span className="sr-only">Corrected to: </span>
+          {text}
+        </>
+      );
+    };
+    const info = correctionTarget(it, data);
     const acts = isLeft ? it.resultKeys.map((k) => byKey.get(k)).filter((r): r is CheckResult => !!r && r.status !== "Matched") : [];
     return (
       <div className={`flex min-w-0 flex-1 flex-col border-2 border-black text-black ${highlighted ? "bg-yellow-100 ring-4 ring-blue-700" : "bg-white"}`}>
@@ -91,6 +126,11 @@ export function TwoPane({ pairing, results, progress, onReview }: Props) {
         >
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Chip it={it} />
+            {fixes.some((c) => c.field !== "adjustment") && (
+              <span className="inline-flex items-center gap-1 border-2 border-black bg-blue-800 px-2 py-0.5 text-sm font-bold text-white">
+                <span aria-hidden="true">✎</span>Corrected
+              </span>
+            )}
             <span className="break-words text-base font-bold">{it.label}</span>
           </span>
           <span className="text-base">
@@ -99,11 +139,35 @@ export function TwoPane({ pairing, results, progress, onReview }: Props) {
               <>{it.amount !== null ? <strong>{money(it.amount)}</strong> : <span>No amount</span>}</>
             ) : (
               <>
-                {fmtDate(it.date)} · {it.invoice || "no invoice"} · <strong>{money(it.amount)}</strong>
+                {withFix("date", fmtDate(it.date))} · {withFix("invoice", it.invoice || "no invoice")} · <strong>{withFix("amount", money(it.amount))}</strong>
               </>
             )}
           </span>
+          {isAdjusted && <span className="text-base font-bold">Known adjustment</span>}
         </button>
+        {info && editing !== it.id && (
+          <div className="border-t-2 border-black bg-neutral-100 px-3 py-1">
+            <button type="button" className={btnPlain} onClick={() => setEditing(it.id)}>
+              Correct<span className="sr-only"> {it.label}</span>
+            </button>
+          </div>
+        )}
+        {info && editing === it.id && (
+          <CorrectionForm
+            fields={info.fields}
+            current={{
+              amount: it.amount === null ? "" : String(it.amount),
+              date: it.date ?? "",
+              invoice: it.invoice,
+              store: /^\d+/.exec(it.invoice)?.[0] ?? "",
+            }}
+            onCancel={() => setEditing(null)}
+            onSubmit={(f, v, why) => {
+              setEditing(null);
+              onCorrect(info, f, v, why);
+            }}
+          />
+        )}
         {acts.map((r) => (
           <div key={r.key} className="border-t-2 border-black bg-neutral-100 px-3 py-1">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
