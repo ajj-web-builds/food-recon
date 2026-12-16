@@ -4,6 +4,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+- Row-aligned side-by-side view, phase 1 of 2 (issue #8): `lib/rows.ts` builds one row per pair (worksheet line left, counterpart right) with a flag per difference ("Amount differs: $1559.01 vs $1569.01 (-$10.00)", "Date differs: 12/4 vs 12/5") and dashed "No matching record" placeholders on either side. `components/TwoPane.tsx` is one CSS-grid list of rows with a single scroll, grouped Invoices / Credits / Transfers / Checked inside the worksheet; stacked pair cards on mobile. The summary bar's "Needs review" now uses the store header's definition, so no-data lines count in both (AC-5). Unit tests `tests/unit/rows.test.ts`; e2e update is phase 2.
+
 ### Fixed
 - Two-pane view, Codex round (issue #7): other-store transfer lines are limited to the selected worksheet period; a paired transfer now links both ways (left `partnerId` set), so highlight works from the left pane; `StoreDetail` passes all engine results to the review lookup so a transfer reported under the lower store keeps its Reviewed/Resolved controls and note on the higher store. Unit tests in `tests/unit/pairing.test.ts`.
 
