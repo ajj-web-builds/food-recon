@@ -103,3 +103,14 @@ Unit tests use `I8`/`AC-n` names in tests/unit/rows.test.ts, pairing.test.ts and
 - Lint, typecheck, unit tests and build pass.
 - Lighthouse performance, accessibility and best-practices are 90 or more.
 - No high or critical npm audit findings. No secrets in the repo.
+
+## Issue #10: invoice number matching
+
+| ID | Criterion | Tests |
+|---|---|---|
+| AC-I1 | Pairing key is the digits without a 2-letter prefix or leading zeros, in checks, pairing and corrections | unit invoice-key.test.ts "AC-I1"; e2e I-AC-1 |
+| AC-I2 | A different prefix still pairs and is flagged "Prefix differs: MX vs MN" (issue, can be Reviewed/Resolved/corrected) | unit "AC-I2"; e2e I-AC-2 |
+| AC-I3 | An entry without letters shows a neutral "PULSE 4.0" chip, not an issue | unit "AC-I3"; e2e I-AC-1 |
+| AC-I4 | Two SCC records with the same key are not auto-paired: "Ambiguous invoice number" lists both | unit "AC-I4" |
+| AC-I5 | Worksheet cell shows what was entered, right cell the full SCC id | unit "AC-I1" (rows); e2e I-AC-1 |
+| AC-I6 | Unit and e2e tests and docs | this table |

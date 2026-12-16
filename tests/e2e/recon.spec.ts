@@ -480,6 +480,37 @@ for (const width of [390, 1280]) {
       await expect(r).toContainText("Amount differs: $500.00 vs $520.00 (-$20.00)");
     });
 
+    const correctInvoice = async (page: Page, name: RegExp, value: string) => {
+      await rw(page, name).getByRole("button", { name: /^Correct / }).first().click();
+      await page.getByLabel("What to correct").selectOption({ label: "ID / invoice number" });
+      await page.getByLabel("Corrected value").fill(value);
+      await page.getByLabel("Reason (required)").fill("Entered without letters");
+      await page.getByRole("button", { name: "Save correction" }).click();
+    };
+
+    test("I-AC-1: an invoice entered without letters pairs on its number, shows PULSE 4.0, and the right cell keeps the full SCC id", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      await correctInvoice(page, INV("MN0000101"), "0000101");
+      const r = rw(page, INV("0000101"));
+      await expect(r).toHaveAttribute("data-row-status", "matched");
+      await expect(r.getByText("PULSE 4.0", { exact: true })).toBeVisible();
+      await expect(r.getByText("Entered without letters (PULSE 4.0)").first()).toBeAttached();
+      await expect(r).toContainText("MN0000101");
+      await expect(r).not.toContainText("No matching");
+    });
+
+    test("I-AC-2: a different prefix still pairs and is flagged as an issue", async ({ page }) => {
+      await uploadAll(page);
+      await openSide(page);
+      await correctInvoice(page, INV("MN0000101"), "MX0000101");
+      const r = rw(page, INV("MX0000101"));
+      await expect(r).toContainText("Prefix differs: MX vs MN");
+      await expect(r).not.toHaveAttribute("data-row-status", "matched");
+      await expect(r).not.toContainText("PULSE 4.0");
+      await expect(r).not.toContainText("No matching");
+    });
+
     test("R-AC-11: fixing a transfer on store 1001 changes store 1002's row and counts", async ({ page }) => {
       await uploadAll(page);
       // Store 1002 first: its sell line for 1001 does not agree with 1001's buy line (wrong sign).

@@ -90,3 +90,13 @@ ADR style. Add newest at the top. Every new dependency needs an entry.
 - **Persistence:** corrections are an optional array in the session, exported and imported with it and validated on import (bad entries are dropped). `SESSION_VERSION` stays 1; old sessions load with no corrections. Review marks are keyed by engine result key, which includes invoice, date and amount, so correcting those fields changes the key and an earlier Reviewed mark does not carry over.
 - **Progress meter:** issues left = actionable results minus handled (Reviewed or Resolved); a correction that resolves a result shrinks the actionable count. Shown per store and overall as text plus `role="progressbar"` with aria values.
 - **Consequences:** No new dependencies. CSS grid replaces the two scrolling panes.
+
+## ADR-0009: Invoice numbers pair on a numeric key (issue #10)
+
+- **Decision.** `lib/invoice-key.ts`: `invoiceKey(id)` drops a leading 2-letter prefix (case-insensitive) and leading zeros; an id that does not fit falls back to the trimmed upper-case id. The checks engine itself pairs on this key (food invoices including duplicate grouping and "missing from worksheet", credits), so the pairing layer, rows and corrections agree with it. No new dependency.
+- **Why.** One system does not allow letters in the worksheet entry, so "0473528" must pair with SCC "MN0473528".
+- **Prefix differs.** A worksheet prefix that differs from SCC's still pairs, with a `PREFIX_DIFFERS` Flag result (amber issue, so it can be Reviewed, Resolved or corrected).
+- **PULSE 4.0.** An entry with no letters is shown with a neutral chip only; it adds no result, so counts and "Issues only" are unchanged.
+- **Ambiguity.** If two SCC records for a store share a key, the worksheet line is not paired: an `AMBIGUOUS_INVOICE` Flag lists both candidates, and neither is also reported as missing from the worksheet.
+- **Display.** The worksheet cell shows exactly what was entered; the right cell shows the full SCC id. Result `invoice` is the worksheet entry; matching always goes through the key.
+
