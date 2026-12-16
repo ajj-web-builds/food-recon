@@ -123,7 +123,8 @@ export function TwoPane({ pairing, results, progress, onReview, data, correction
         </>
       );
     };
-    const info = correctionTarget(it, data);
+    const partnerItem = it.partnerId ? byId.get(it.partnerId) : null;
+    const info = correctionTarget(it, data, partnerItem);
     const acts = isLeft ? it.resultKeys.map((k) => byKey.get(k)).filter((r): r is CheckResult => !!r && r.status !== "Matched") : [];
     return (
       <div className={`flex min-w-0 flex-1 flex-col border-2 border-black text-black ${highlighted ? "bg-yellow-100 ring-4 ring-blue-700" : "bg-white"}`}>
@@ -182,7 +183,7 @@ export function TwoPane({ pairing, results, progress, onReview, data, correction
             onCancel={() => setEditing(null)}
             onSubmit={(f, v, why) => {
               setEditing(null);
-              onCorrect(info, f, v, why);
+              onCorrect({ ...info, store: pairing.store }, f, v, why);
             }}
           />
         )}

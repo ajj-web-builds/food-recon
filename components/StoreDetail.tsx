@@ -177,11 +177,13 @@ interface Props {
   onBack: () => void;
   onExportCsv: () => void;
   corrections: Correction[];
+  /** Ids of corrections that are stale (not applied). */
+  skipped: string[];
   onCorrect: (info: TargetInfo, field: CorrectionField, value: CorrectionValue, reason: string) => void;
   onUndo: (id: string) => void;
 }
 
-export function StoreDetail({ data, allResults, groups, index, progress, tab, onTab, onReview, onDone, onSelect, onBack, onExportCsv, corrections, onCorrect, onUndo }: Props) {
+export function StoreDetail({ data, allResults, groups, index, progress, tab, onTab, onReview, onDone, onSelect, onBack, onExportCsv, corrections, skipped, onCorrect, onUndo }: Props) {
   const group = groups[index];
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ side: null, check: null });
   const pairing = useMemo(() => buildPairing(data, allResults, group.store, group.periodStart), [data, allResults, group.store, group.periodStart]);
@@ -288,7 +290,7 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
         <ProgressMeter label={`Store ${group.store}`} handled={view.handled} actionable={view.actionable} />
       </div>
 
-      <CorrectionsLog title={`Corrections for store ${group.store}`} corrections={logForStore(corrections, group.store)} onUndo={onUndo} />
+      <CorrectionsLog title={`Corrections for store ${group.store}`} corrections={logForStore(corrections, group.store)} skipped={skipped} onUndo={onUndo} />
 
       <div role="tablist" aria-label="Result view" className="mt-3 flex gap-2">
         {TABS.map((t, i) => (
@@ -314,7 +316,7 @@ export function StoreDetail({ data, allResults, groups, index, progress, tab, on
 
       {tab === "side" && (
         <div role="tabpanel" id="tabpanel-side" aria-labelledby="tab-side" className="mt-3">
-          <TwoPane pairing={pairing} results={allResults} progress={progress} onReview={onReview} data={data} corrections={corrections} onCorrect={onCorrect} />
+          <TwoPane pairing={pairing} results={allResults} progress={progress} onReview={onReview} data={data} corrections={corrections.filter((c) => !skipped.includes(c.id))} onCorrect={onCorrect} />
         </div>
       )}
 

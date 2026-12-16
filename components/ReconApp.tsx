@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { linkCreditItems, runChecks } from "@/lib/checks";
-import { affectedStores, applyCorrections, readOriginal, type TargetInfo } from "@/lib/corrections";
+import { affectedStores, applyCorrections, readOriginal, skippedCorrections, undoCorrection, type TargetInfo } from "@/lib/corrections";
 import { MAX_IMPORT_BYTES, flagsToCsv, parseSessionJson, sessionToJson } from "@/lib/export";
 import {
   buildGroups,
@@ -101,6 +101,8 @@ export function ReconApp() {
   // Everything downstream (checks, pairing, counts, every store's view) runs on the corrected data, so a correction
   // re-matches everywhere at once (AC-12).
   const data = useMemo(() => applyCorrections(rawData, corrections), [rawData, corrections]);
+  // Corrections whose original value no longer matches the source (stale): not applied, shown in the log as such.
+  const skipped = useMemo(() => skippedCorrections(rawData, corrections), [rawData, corrections]);
   const hasManualScc = useMemo(() => entries.some((e) => e.origin !== "worksheets" && e.parsed.kind !== "worksheet"), [entries]);
 
   const driveLoad = async (signIn: boolean) => {
@@ -339,6 +341,7 @@ export function ReconApp() {
       at: new Date().toISOString(),
       affectedStores: [],
       resultKeys: field === "adjustment" ? info.resultKeys : [],
+      ...(info.store ? { store: info.store } : {}),
     };
     const next = [...corrections, base];
     // Which stores changed besides the corrected line's own (its own store is the one the DM is looking at).
@@ -353,7 +356,7 @@ export function ReconApp() {
   const onUndo = (id: string) => {
     const c = corrections.find((x) => x.id === id);
     if (!c) return;
-    setCorrections((cur) => cur.filter((x) => x.id !== id));
+    setCorrections((cur) => undoCorrection(cur, id));
     c.resultKeys.forEach((k) => onReview(k, { resolved: false }));
     setNotice("Correction undone. Everything was re-matched.");
   };
@@ -455,6 +458,7 @@ export function ReconApp() {
               onTab={setTab}
               onReview={onReview}
               corrections={corrections}
+              skipped={skipped}
               onCorrect={onCorrect}
               onUndo={onUndo}
               onDone={onDone}
@@ -481,7 +485,7 @@ export function ReconApp() {
               />
               <UploadPanels entries={entries} busy={busy} onWorksheetFiles={onWorksheetFiles} onSccFiles={onSccFiles} onRemove={onRemove} credit={creditProps} />
               <SummaryStrip o={totals} />
-              <CorrectionsLog title="Corrections log (whole session)" corrections={corrections} onUndo={onUndo} />
+              <CorrectionsLog title="Corrections log (whole session)" corrections={corrections} skipped={skipped} onUndo={onUndo} />
               <Dashboard groups={groups} progress={progress} onOpen={setSelected} />
               <SessionsPanel
                 sessions={sessions}

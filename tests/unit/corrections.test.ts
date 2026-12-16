@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runChecks } from "@/lib/checks";
-import { affectedStores, applyCorrections, cleanCorrections, correctionsForItem, correctionTarget, logForStore, readOriginal, validateCorrection } from "@/lib/corrections";
+import { affectedStores, applyCorrections, cleanCorrections, correctionsForItem, correctionTarget, logForStore, readOriginal, skippedCorrections, undoCorrection, validateCorrection } from "@/lib/corrections";
 import { parseSessionJson, sessionToJson } from "@/lib/export";
 import { buildPairing } from "@/lib/pairing";
 import { buildRows, isIssueRow } from "@/lib/rows";
@@ -167,5 +167,70 @@ describe("I8 corrections: persistence", () => {
     const bad = [{ id: 1 }, { ...buyFix, field: "nope" }, { ...buyFix, target: { type: "x" } }, null, buyFix];
     expect(cleanCorrections(bad)).toEqual([buyFix]);
     expect(cleanCorrections("x")).toEqual([]);
+  });
+});
+
+describe("I8 Codex review fixes", () => {
+  const sccData = () =>
+    data({
+      worksheets: [ws("1001", [line("food-delivery", "2026-01-06", "MN0000101", 1559.01)])],
+      orders: [order("2026-01-06", "MN0000101")],
+      invoices: [pdf("MN0000101", "2026-01-06", 1569.01)],
+    });
+  const sccAmount = fix({ target: { type: "scc-invoice", invoice: "MN0000101" }, field: "amount", original: 1569.01, value: 1559.01 });
+
+  it("AC-11: an adjustment on a paired right-hand cell resolves the partner's result keys", () => {
+    const d = sccData();
+    const p = status(d, "1001");
+    const left = p.left.find((i) => i.kind === "food-invoice")!;
+    const right = p.right.find((i) => i.kind === "scc-invoice")!;
+    expect(left.resultKeys.length).toBeGreaterThan(0);
+    expect(right.resultKeys).toEqual([]);
+    expect(correctionTarget(right, d)?.resultKeys).toEqual([]);
+    expect(correctionTarget(right, d, p.left.find((i) => i.id === right.partnerId))?.resultKeys).toEqual(left.resultKeys);
+  });
+
+  it("AC-11: an SCC correction whose original no longer matches is skipped and reported, not applied", () => {
+    const refreshed = sccData();
+    refreshed.invoices = [pdf("MN0000101", "2026-01-06", 1580)]; // the SCC data changed after the correction was made
+    expect(applyCorrections(refreshed, [sccAmount]).invoices[0].foodSubtotal).toBe(1580);
+    expect(skippedCorrections(refreshed, [sccAmount])).toEqual([sccAmount.id]);
+    expect(skippedCorrections(sccData(), [sccAmount])).toEqual([]);
+    expect(applyCorrections(sccData(), [sccAmount]).invoices[0].foodSubtotal).toBe(1559.01);
+  });
+
+  it("AC-13: undoing the first of two corrections to one field rebases the second, so data, log and badge agree", () => {
+    const t = { type: "worksheet-line" as const, store: "1001", periodStart: "2026-01-05", index: 0 };
+    const d = data({ worksheets: [ws("1001", [line("food-delivery", "2026-01-06", "MN0000101", 100)])] });
+    const first = fix({ target: t, field: "amount", original: 100, value: 110 });
+    const second = fix({ target: t, field: "amount", original: 110, value: 120 });
+    const left = undoCorrection([first, second], first.id);
+    expect(left.map((c) => c.id)).toEqual([second.id]);
+    expect(left[0].original).toBe(100);
+    expect(skippedCorrections(d, left)).toEqual([]);
+    expect(applyCorrections(d, left).worksheets[0].lines[0].amount).toBe(120);
+    // Undoing the later one leaves the first intact; undoing a middle one keeps the chain consistent.
+    expect(applyCorrections(d, undoCorrection([first, second], second.id)).worksheets[0].lines[0].amount).toBe(110);
+    const third = fix({ target: t, field: "amount", original: 120, value: 130 });
+    const chain = undoCorrection([first, second, third], second.id);
+    expect(applyCorrections(d, chain).worksheets[0].lines[0].amount).toBe(130);
+    expect(skippedCorrections(d, chain)).toEqual([]);
+  });
+
+  it("AC-13: undoing an SCC invoice-number change sends later corrections back to the old number", () => {
+    const d = sccData();
+    const rename = fix({ target: { type: "scc-invoice", invoice: "MN0000101" }, field: "invoice", original: "MN0000101", value: "MN0000102" });
+    const amount = fix({ target: { type: "scc-invoice", invoice: "MN0000102" }, field: "amount", original: 1569.01, value: 1559.01 });
+    const left = undoCorrection([rename, amount], rename.id);
+    expect(left[0].target).toEqual({ type: "scc-invoice", invoice: "MN0000101" });
+    expect(skippedCorrections(d, left)).toEqual([]);
+    expect(applyCorrections(d, left).invoices[0]).toMatchObject({ invoiceNo: "MN0000101", foodSubtotal: 1559.01 });
+  });
+
+  it("AC-13: an adjustment made from a store's view stays in that store's log and survives export/import", () => {
+    const adj = fix({ target: { type: "scc-invoice", invoice: "MN0000101" }, field: "adjustment", original: null, value: null, store: "1001" });
+    expect(logForStore([adj], "1001")).toHaveLength(1);
+    expect(logForStore([adj], "1002")).toHaveLength(0);
+    expect(cleanCorrections(JSON.parse(JSON.stringify([adj])))[0].store).toBe("1001");
   });
 });

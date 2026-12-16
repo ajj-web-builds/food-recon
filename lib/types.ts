@@ -156,6 +156,8 @@ export interface Correction {
   affectedStores: string[];
   /** Engine result keys a known adjustment marked as resolved, so undo can clear them again. */
   resultKeys: string[];
+  /** The store view the correction was made from; it owns the log entry even when no results changed. */
+  store?: string;
 }
 
 // Version stays 1: `corrections` is an optional field, so older sessions without it load unchanged.

@@ -31,27 +31,30 @@ function withLineValue(l: WorksheetLine, f: CorrectionField, v: CorrectionValue)
 
 const same = (a: CorrectionValue, b: CorrectionValue) => a === b;
 
-/**
- * The data with every correction applied, in order. A correction whose original value no longer matches the line
- * (the worksheet was replaced, say) is skipped instead of being applied to the wrong thing.
- */
-export function applyCorrections(data: SessionData, corrections: Correction[]): SessionData {
+function applyAll(data: SessionData, corrections: Correction[]): { data: SessionData; skipped: string[] } {
   const live = corrections.filter((c) => c.field !== "adjustment");
-  if (live.length === 0) return data;
+  if (live.length === 0) return { data, skipped: [] };
   const worksheets = data.worksheets.map((w) => ({ ...w, lines: [...w.lines] }));
   let orders = data.orders;
   let invoices = data.invoices;
+  const skipped: string[] = [];
   for (const c of live) {
     const t = c.target;
     if (t.type === "worksheet-line") {
       const ws = worksheets.find((w) => w.store === t.store && w.beginDate === t.periodStart);
       const line = ws?.lines[t.index];
-      if (!ws || !line || !same(lineValue(line, c.field), c.original)) continue;
+      if (!ws || !line || !same(lineValue(line, c.field), c.original)) {
+        skipped.push(c.id);
+        continue;
+      }
       ws.lines[t.index] = withLineValue(line, c.field, c.value);
     } else {
-      const pdf = invoices.find((i) => i.invoiceNo === t.invoice);
-      const hasOrder = orders.some((o) => o.invoice === t.invoice);
-      if (!pdf && !hasOrder) continue;
+      // Same guard as worksheet lines: the SCC value must still be the one the correction replaced.
+      const now = readOriginal({ ...data, worksheets, orders, invoices }, t, c.field);
+      if (now === undefined || !same(now, c.original)) {
+        skipped.push(c.id);
+        continue;
+      }
       if (c.field === "amount" && typeof c.value === "number") {
         invoices = invoices.map((i) => (i.invoiceNo === t.invoice ? { ...i, foodSubtotal: c.value as number } : i));
       } else if (c.field === "date" && typeof c.value === "string") {
@@ -63,7 +66,54 @@ export function applyCorrections(data: SessionData, corrections: Correction[]): 
       }
     }
   }
-  return { ...data, worksheets, orders, invoices };
+  return { data: { ...data, worksheets, orders, invoices }, skipped };
+}
+
+/**
+ * The data with every correction applied, in order. A correction whose original value no longer matches the line or
+ * the SCC invoice (the source was replaced or refreshed, say) is skipped instead of overwriting the new value.
+ */
+export function applyCorrections(data: SessionData, corrections: Correction[]): SessionData {
+  return applyAll(data, corrections).data;
+}
+
+/** Ids of corrections that were not applied because their original value no longer matches the source (stale). */
+export function skippedCorrections(data: SessionData, corrections: Correction[]): string[] {
+  return applyAll(data, corrections).skipped;
+}
+
+const slot = (f: CorrectionField): CorrectionField => (f === "store" ? "invoice" : f);
+const sameTarget = (a: CorrectionTarget, b: CorrectionTarget) =>
+  a.type === "worksheet-line"
+    ? b.type === "worksheet-line" && a.store === b.store && a.periodStart === b.periodStart && a.index === b.index
+    : b.type === "scc-invoice" && a.invoice === b.invoice;
+
+/**
+ * Remove one correction and keep the later ones consistent. The next correction of the same value (100 to 110, then
+ * 110 to 120) is rebased to start from the undone one's original, so the data, the log and the badge agree. After an
+ * undone SCC invoice-number change, later corrections that named the new number go back to the old one.
+ */
+export function undoCorrection(corrections: Correction[], id: string): Correction[] {
+  const i = corrections.findIndex((c) => c.id === id);
+  if (i < 0) return corrections;
+  const gone = corrections[i];
+  if (gone.field === "adjustment") return corrections.filter((c) => c.id !== id);
+  let rebased = false;
+  const out: Correction[] = [];
+  corrections.forEach((c, j) => {
+    if (j === i) return;
+    if (j < i || c.field === "adjustment") return void out.push(c);
+    let next = c;
+    if (gone.target.type === "scc-invoice" && gone.field === "invoice" && c.target.type === "scc-invoice" && c.target.invoice === gone.value) {
+      next = { ...next, target: { type: "scc-invoice", invoice: gone.target.invoice } };
+    }
+    if (!rebased && sameTarget(next.target, gone.target) && slot(next.field) === slot(gone.field) && next.original === gone.value) {
+      rebased = true;
+      next = { ...next, original: gone.original };
+    }
+    out.push(next);
+  });
+  return out;
 }
 
 /** The value a correction would replace, read from the (already corrected) data. undefined when the target is gone. */
@@ -143,6 +193,8 @@ export interface TargetInfo {
   fields: CorrectionField[];
   /** Engine result keys behind this cell, used when it is marked a known adjustment. */
   resultKeys: string[];
+  /** The store whose view the cell was corrected from (the owner of the log entry). Set by the view. */
+  store?: string;
 }
 
 const TRANSFER_ID = /^(?:R\|)?(.+)\|(\d{4}-\d{2}-\d{2})\|L(\d+)$/;
@@ -150,8 +202,9 @@ const LEFT_ID = /^L\|([^|]+)\|(\d{4}-\d{2}-\d{2})\|/;
 const LINE_KIND: Record<string, WorksheetLine["kind"]> = { "food-invoice": "food-delivery", "credit-memo": "credit-memo", cash: "food-cash" };
 
 /** What can be corrected on this cell, or null when it has no single line behind it (beverage weeks, folded duplicates). */
-export function correctionTarget(item: PairItem, data: SessionData): TargetInfo | null {
-  const resultKeys = item.resultKeys;
+export function correctionTarget(item: PairItem, data: SessionData, partner?: PairItem | null): TargetInfo | null {
+  // A paired right-hand cell carries no result keys (the left cell owns them), so a known adjustment uses the partner's.
+  const resultKeys = [...new Set([...item.resultKeys, ...(partner?.resultKeys ?? [])])];
   if (item.kind === "scc-invoice") {
     const pdf = data.invoices.some((i) => i.invoiceNo === item.invoice);
     const order = data.orders.some((o) => o.invoice === item.invoice);
@@ -205,9 +258,11 @@ export function formatValue(f: CorrectionField, v: CorrectionValue): string {
   return String(v);
 }
 
-/** Corrections that belong in one store's log: its own lines, plus ones that changed that store's results. */
+/** Corrections that belong in one store's log: its own lines, ones made from its view, and ones that changed its results. */
 export function logForStore(corrections: Correction[], store: string): Correction[] {
-  return corrections.filter((c) => (c.target.type === "worksheet-line" && c.target.store === store) || c.affectedStores.includes(store));
+  return corrections.filter(
+    (c) => (c.target.type === "worksheet-line" && c.target.store === store) || c.store === store || c.affectedStores.includes(store),
+  );
 }
 
 // ---- persistence (import, restore) ----
@@ -242,6 +297,7 @@ export function cleanCorrections(raw: unknown): Correction[] {
       at: typeof r.at === "string" ? r.at.slice(0, 40) : "",
       affectedStores: strs(r.affectedStores),
       resultKeys: strs(r.resultKeys),
+      ...(typeof r.store === "string" && r.store ? { store: r.store.slice(0, 40) } : {}),
     });
   }
   return out;

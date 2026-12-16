@@ -8,7 +8,7 @@ const targetLabel = (c: Correction) =>
   c.target.type === "worksheet-line" ? `Store ${c.target.store} worksheet line` : `SCC invoice ${c.target.invoice}`;
 
 /** The corrections log: what changed, when, why and which other stores it affected, with Undo on each entry. */
-export function CorrectionsLog({ corrections, title, onUndo }: { corrections: Correction[]; title: string; onUndo: (id: string) => void }) {
+export function CorrectionsLog({ corrections, title, skipped = [], onUndo }: { corrections: Correction[]; title: string; skipped?: string[]; onUndo: (id: string) => void }) {
   return (
     <details className="mt-3 border-2 border-black bg-white p-3 text-black">
       <summary className="min-h-11 cursor-pointer text-lg font-extrabold leading-[2.75rem]">
@@ -29,6 +29,9 @@ export function CorrectionsLog({ corrections, title, onUndo }: { corrections: Co
                   </>
                 )}
               </p>
+              {skipped.includes(c.id) && (
+                <p className="font-bold">Not applied: the source value changed since this correction was made. Undo it or correct the line again.</p>
+              )}
               <p>Reason: {c.reason}</p>
               <p className="text-sm">
                 {c.at ? new Date(c.at).toLocaleString() : "Time unknown"} ·{" "}
