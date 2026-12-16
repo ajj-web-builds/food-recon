@@ -47,3 +47,16 @@ next-env.d.ts
 /playwright-report/
 /test-results/
 /.lighthouseci/
+
+# privacy: real exports are confidential. Only synthetic files in tests/fixtures may be committed.
+/samples/
+/private/
+*.xlsx
+*.pdf
+!/tests/fixtures/**/*.xlsx
+!/tests/fixtures/**/*.pdf
+
+# SCC bundles and raw hub exports are real data: never commit them (synthetic ones live in tests/fixtures)
+/scc-*.json
+/raw/
+/.next-*/
